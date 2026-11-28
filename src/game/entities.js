@@ -88,16 +88,18 @@ export const SPEC = {
  *              river, inside which the tank will fire
  *   shellSpeed tank shell speed, units/s — slow enough to be seen and avoided
  *   lead       0..1, how much of the player's velocity the gunners lead by
- *   heliBurst  seconds between heli bursts; 0 = helis never fire
+ *   heliBurst  seconds between heli shots; 0 = helis never fire
+ *   heliAim    0 = the heli fires straight down its own line; 1 = at where
+ *              the plane is now. Never at where it is going to be.
  *   balloon    probability of a balloon per chunk at a choke point
  */
 export const DIFFICULTY = [
-  { density: 0.35, weights: [0.70, 0.30, 0.00, 0.00], jetSpeed: [55, 80], tankFire: 4.5, tankRange: 110, tankCone: 0.60, shellSpeed: 90, lead: 0.55, heliBurst: 0, balloon: 0 },
-  { density: 0.55, weights: [0.55, 0.27, 0.18, 0.00], jetSpeed: [55, 80], tankFire: 4.5, tankRange: 110, tankCone: 0.60, shellSpeed: 90, lead: 0.55, heliBurst: 0, balloon: 0.15 },
-  { density: 0.80, weights: [0.42, 0.28, 0.16, 0.14], jetSpeed: [60, 88], tankFire: 4.0, tankRange: 130, tankCone: 0.75, shellSpeed: 92, lead: 0.70, heliBurst: 3.2, balloon: 0.22 },
-  { density: 1.10, weights: [0.34, 0.28, 0.20, 0.18], jetSpeed: [68, 96], tankFire: 3.2, tankRange: 150, tankCone: 0.90, shellSpeed: 96, lead: 0.85, heliBurst: 2.6, balloon: 0.30 },
-  { density: 1.50, weights: [0.28, 0.27, 0.24, 0.21], jetSpeed: [76, 106], tankFire: 2.6, tankRange: 170, tankCone: 1.00, shellSpeed: 100, lead: 1.0, heliBurst: 2.1, balloon: 0.38 },
-  { density: 2.00, weights: [0.22, 0.26, 0.28, 0.24], jetSpeed: [84, 116], tankFire: 2.1, tankRange: 190, tankCone: 1.10, shellSpeed: 104, lead: 1.0, heliBurst: 1.7, balloon: 0.45 },
+  { density: 0.35, weights: [0.70, 0.30, 0.00, 0.00], jetSpeed: [55, 80], tankFire: 4.5, tankRange: 110, tankCone: 0.60, shellSpeed: 90, lead: 0.55, heliBurst: 0, heliAim: 0, balloon: 0 },
+  { density: 0.55, weights: [0.55, 0.27, 0.18, 0.00], jetSpeed: [55, 80], tankFire: 4.5, tankRange: 110, tankCone: 0.60, shellSpeed: 90, lead: 0.55, heliBurst: 0, heliAim: 0, balloon: 0.15 },
+  { density: 0.80, weights: [0.42, 0.28, 0.16, 0.14], jetSpeed: [60, 88], tankFire: 4.0, tankRange: 130, tankCone: 0.75, shellSpeed: 92, lead: 0.70, heliBurst: 3.2, heliAim: 0, balloon: 0.22 },
+  { density: 1.10, weights: [0.34, 0.28, 0.20, 0.18], jetSpeed: [68, 96], tankFire: 3.2, tankRange: 150, tankCone: 0.90, shellSpeed: 96, lead: 0.85, heliBurst: 2.6, heliAim: 0, balloon: 0.30 },
+  { density: 1.50, weights: [0.28, 0.27, 0.24, 0.21], jetSpeed: [76, 106], tankFire: 2.6, tankRange: 170, tankCone: 1.00, shellSpeed: 100, lead: 1.0, heliBurst: 2.1, heliAim: 1, balloon: 0.38 },
+  { density: 2.00, weights: [0.22, 0.26, 0.28, 0.24], jetSpeed: [84, 116], tankFire: 2.1, tankRange: 190, tankCone: 1.10, shellSpeed: 104, lead: 1.0, heliBurst: 1.7, heliAim: 1, balloon: 0.45 },
 ];
 
 const WEIGHT_KINDS = ['ship', 'heli', 'jet', 'tank'];
@@ -149,6 +151,7 @@ const TANK_SETBACK = 3.5;
 // close — a shell must have at least half a second of flight to be read.
 const TANK_ISLAND_CLEAR = 60;
 const TANK_MIN_RANGE = 55;
+const TANK_MIN_AHEAD = 25;
 
 // A ship is twelve units long and sails beam-on to the bank it is heading for.
 const SHIP_MARGIN = 8;
@@ -173,7 +176,11 @@ function armBounds(x, z) {
 
 // --- Heli ---
 const HELI_TELL = 0.45;
-const HELI_BURST_N = 3;
+// One shot per tell, always. It used to be a burst of three, each one led
+// onto the plane's predicted position — "triplo direcionado é covardia", in
+// the words of the player who met it in sector 10, and they were right: a
+// burst cannot be read, only survived.
+const HELI_BURST_N = 1;
 const HELI_BURST_GAP = 0.1;
 const HELI_SHOT_SPEED = 150;
 const HELI_GUN_Y = -0.9;
@@ -189,6 +196,7 @@ const HELI_FIRE_NEAR = 130;
 const HELI_MIN_SHOT_DZ = 130;
 const HELI_CLOSE_DURING_TELL = 75;
 const HELI_FIRE_FAR = 340;
+const HELI_WARMUP = 400;
 
 // --- Balloon ---
 const BALLOON_SWAY_X = 1.2;
@@ -228,6 +236,7 @@ function makeEntity(kind, x, y, z) {
     cone: 0,
     shellSpeed: 0,
     lead: 0,
+    aimed: 0,
     flashT: 0,
     // Tank: which bank (-1 left, +1 right), turret yaw, and the hull's fit to
     // the slope it parked on.
@@ -344,7 +353,7 @@ export function spawnChunk(game, ci) {
       e.vx = lerp(5, 12, rnd());
       e.phase = rnd() * Math.PI * 2;
       e.burstInterval = D.heliBurst;
-      e.lead = D.lead;
+      e.aimed = D.heliAim;
       e.shellSpeed = HELI_SHOT_SPEED;
       // Stagger the first burst so a pair of helis never fire in unison.
       e.fireT = D.heliBurst * lerp(0.5, 1.2, rnd());
@@ -528,6 +537,12 @@ function stepTank(e, dt, player, game) {
   const dz = player.pos.z - e.pos.z;
   const dist = Math.hypot(dx, dz);
   if (dist > e.range || dist < TANK_MIN_RANGE) return;
+  // Fire comes from the front or not at all. The cone below is symmetric
+  // about "straight across", so a battery used to keep firing after the plane
+  // had gone by — a shell in the back, from a gun the player had already
+  // beaten. The plane must still be short of the battery, and so must the
+  // point the shell is aimed at, so every shell travels down-river.
+  if (dz > -TANK_MIN_AHEAD || _tz > e.pos.z - 5) return;
 
   // Forward cone, centred straight across the river: the gun engages only
   // once the plane is roughly abreast, which is when a slow shell can be seen
@@ -576,7 +591,13 @@ function stepHeli(e, dt, player, game) {
     e.burstT -= dt;
     if (e.burstT <= 0) {
       const mx = e.pos.x, my = e.pos.y + HELI_GUN_Y, mz = e.pos.z + HELI_GUN_Z;
-      leadTarget(mx, my, mz, player, e.shellSpeed, e.lead);
+      // Straight: down the heli's own line, sinking to the plane's altitude
+      // by the time it gets there — it only ever hits a plane flying right at
+      // the helicopter, which is a rule a player can learn. Aimed: at where
+      // the plane is, not where it will be, so moving is always the answer.
+      _tx = e.aimed ? player.pos.x : mx;
+      _ty = player.pos.y;
+      _tz = player.pos.z;
       fireAtLead(game, mx, my, mz, e.shellSpeed);
       e.burstT = HELI_BURST_GAP;
       e.burstN--;
@@ -588,9 +609,13 @@ function stepHeli(e, dt, player, game) {
       e.burstN = HELI_BURST_N;
       e.burstT = 0;
     }
-  } else if (dz > HELI_FIRE_NEAR + HELI_CLOSE_DURING_TELL && dz < HELI_FIRE_FAR) {
+  } else if (dz < HELI_FIRE_FAR + HELI_WARMUP) {
+    // The clock runs from the moment the helicopter is in sight; the tell may
+    // only begin inside the firing window. Run only inside the window, as it
+    // first was, the clock never ran out: the plane crosses the window in a
+    // second and a half, so early-sector helicopters never fired at all.
     e.fireT -= dt;
-    if (e.fireT <= 0) e.tellT = HELI_TELL;
+    if (e.fireT <= 0 && dz > HELI_FIRE_NEAR + HELI_CLOSE_DURING_TELL && dz < HELI_FIRE_FAR) e.tellT = HELI_TELL;
   }
 }
 

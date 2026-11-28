@@ -3,6 +3,7 @@ import { Game, FUEL_MAX } from '../src/game/game.js';
 import { spawnChunk, stepEntity, makeEntity, SPEC, RUNWAY, BRIDGE_SPACING, FUEL_HALF_LEN, FUEL_HALF_W } from '../src/game/entities.js';
 import { pickChannelX, doubleChannel } from '../src/world/river.js';
 import { mulberry32 } from '../src/core/rng.js';
+import { Autopilot } from '../src/core/autopilot.js';
 import { shoreSDF, riverCenterX, riverHalfWidth, islandAt } from '../src/world/river.js';
 import { CHUNK_LEN } from '../src/world/terrain.js';
 
@@ -52,18 +53,44 @@ check('batteries are dug in at the waterline', tanks.length >= 3 && tanks.every(
 
 check('no battery stands beside an island', tanks.every((e) =>
   [-60, -40, -20, 0, 20, 40, 60].every((d) => islandAt(e.pos.z + d).amt === 0)));
-// A battery must never fire at a plane too close to read the shell.
+// A battery fires only at a plane that is still coming, and never point-blank.
 {
   const t = tanks[0];
-  let shots = 0;
-  const range = { fx: { muzzle() {} }, hostileFire() { shots++; } };
-  const near = { pos: new THREE.Vector3(t.pos.x - t.side * 24, 6, t.pos.z), vx: 0, speed: 0 };
-  for (let i = 0; i < 10 * 120; i++) stepEntity(t, DT, near, range);
-  const nearShots = shots; shots = 0;
-  const far = { pos: new THREE.Vector3(t.pos.x - t.side * 60, 6, t.pos.z), vx: 0, speed: 0 };
-  for (let i = 0; i < 10 * 120; i++) stepEntity(t, DT, far, range);
-  check('a battery holds fire at point-blank range, and fires from a readable one', nearShots === 0 && shots >= 2,
-    `24 units: ${nearShots} shots; 60 units: ${shots} shots in 10 s`);
+  const count = (dx, dz) => {
+    let shots = 0;
+    const range = { fx: { muzzle() {} }, hostileFire() { shots++; } };
+    const plane = { pos: new THREE.Vector3(t.pos.x - t.side * dx, 6, t.pos.z + dz), vx: 0, speed: 0 };
+    t.cool = 0;
+    for (let i = 0; i < 10 * 120; i++) stepEntity(t, DT, plane, range);
+    return shots;
+  };
+  const coming = count(55, -40); const close = count(24, -10); const abreast = count(55, 0); const gone = count(55, 40);
+  check('a battery fires at a plane still coming — not point-blank, not abreast, not after it has passed',
+    coming >= 2 && close === 0 && abreast === 0 && gone === 0,
+    `in 10 s — coming: ${coming}, point-blank: ${close}, abreast: ${abreast}, already past: ${gone}`);
+}
+
+// A helicopter, met head-on: one shot per tell, straight early, aimed later.
+{
+  const meet = (h, offsetX) => {
+    const e = makeEntity('heli', 0, 9, 600);
+    Object.assign(e, { vx: 8, burstInterval: h.burstInterval, aimed: h.aimed, shellSpeed: h.shellSpeed, fireT: h.burstInterval * 0.8 });
+    const log = [];
+    const g = { fx: { muzzle() {} }, hostileFire(x, y, z, vx, vy, vz) { log.push({ t: log.t, vx, vz, dx: plane.pos.x - x, dz: z - plane.pos.z }); } };
+    const plane = { pos: new THREE.Vector3(offsetX, 6, 0), vx: 0, speed: 80 };
+    for (let i = 0; i < 8 * 120 && e.pos.z > plane.pos.z; i++) { log.t = i * DT; plane.pos.z += 80 * DT; stepEntity(e, DT, plane, g); }
+    return log;
+  };
+  const sample = (sector, aimed) => world.ents.find((e) => e.kind === 'heli' && sectorOf(e) === sector && e.aimed === aimed && e.burstInterval > 0);
+  const hEarly = sample(3, 0) || sample(4, 0);
+  const hLate = sample(5, 1) || sample(6, 1);
+  const a = meet(hEarly, 18); const b = meet(hLate, 18);
+  const gap = (l) => Math.min(Infinity, ...l.slice(1).map((q, i) => q.t - l[i].t));
+  check('an early helicopter fires single shots, straight down its own line', a.length >= 1 && a.every((q) => q.vx === 0) && gap(a) >= 1.2,
+    `${a.length} shot(s), sideways speed ${Math.max(...a.map((q) => Math.abs(q.vx)))}, from ${a.map((q) => q.dz.toFixed(0)).join('/')} units ahead`);
+  check('a late helicopter fires single shots at where the plane is', b.length >= 1 && gap(b) >= 1.2 &&
+    b.every((q) => Math.abs(q.vx / -q.vz - q.dx / q.dz) < 0.02), `${b.length} shot(s), from ${b.map((q) => q.dz.toFixed(0)).join('/')} units ahead`);
+  check('no helicopter fires from closer than 130 units', [...a, ...b].every((q) => q.dz >= 130));
 }
 
 const depots = world.ents.filter((e) => e.kind === 'fuel');
@@ -295,6 +322,59 @@ const windows = tanks.slice(0, 6).map((t) => leads.filter((l) => tryKill(t, l)))
 const widths = windows.map((w) => (w.length ? w.at(-1) - w[0] + 2 : 0));
 check('a swing-and-fire destroys a shore battery from a usable window', Math.min(...widths) >= 30,
   `worth ${SPEC.tank.score}; window per battery: ${windows.map((w, i) => (w.length ? `${w[0]}-${w.at(-1)} (${widths[i]}u, ${(widths[i] / 80).toFixed(2)}s)` : 'none')).join(' | ')}`);
+
+// --- hostile fire: one at a time, from the front, never predictive ---------
+// A whole flight through seven sectors with every enemy shot logged at the
+// moment it leaves the gun. "Tomei tiro vindo de trás" must be impossible by
+// construction, not just rare.
+{
+  const g = new Game(new THREE.Scene(), null, { lives: 999 });
+  const pilot = new Autopilot(g);
+  const shotsLog = [];
+  const fire = g.hostileFire.bind(g);
+  g.hostileFire = (x, y, z, vx, vy, vz) => {
+    const pl = g.player;
+    // Whoever is nearest the muzzle fired it.
+    let who = null; let best = Infinity;
+    for (const e of g.ents) {
+      if (e.kind !== 'heli' && e.kind !== 'tank') continue;
+      const d = Math.hypot(e.pos.x - x, e.pos.z - z);
+      if (d < best) { best = d; who = e; }
+    }
+    shotsLog.push({ t: g.time, kind: who?.kind, who, ahead: z - pl.pos.z, vx, vz, sector: g.sector,
+      toPlayerX: pl.pos.x - x, playerVx: pl.vx });
+    fire(x, y, z, vx, vy, vz);
+  };
+  for (let i = 0; i < 120 * 110 && g.player.pos.z < 7000; i++) { pilot.update(); g.step(DT, pilot); }
+
+  const heli = shotsLog.filter((q) => q.kind === 'heli');
+  const tank = shotsLog.filter((q) => q.kind === 'tank');
+  check('the flight met both kinds of gun', heli.length >= 2 && tank.length >= 1,
+    `${heli.length} helicopter shots, ${tank.length} battery shells, reached sector ${g.sector}`);
+
+  const fromBehind = shotsLog.filter((q) => q.ahead < 20 || q.vz >= 0);
+  check('every shot is fired from ahead and flies toward the plane', fromBehind.length === 0,
+    fromBehind.length ? `${fromBehind.length} offenders, e.g. ${fromBehind[0].kind} ${fromBehind[0].ahead.toFixed(0)} ahead, vz ${fromBehind[0].vz.toFixed(0)}`
+      : `nearest muzzle ${Math.min(...shotsLog.map((q) => q.ahead)).toFixed(0)} units ahead`);
+
+  // Same helicopter, consecutive shots: never a burst.
+  let quickest = Infinity;
+  for (const a of heli) for (const b of heli) if (a.who === b.who && b.t > a.t) quickest = Math.min(quickest, b.t - a.t);
+  check('a helicopter fires one shot at a time', quickest >= 1.2,
+    quickest === Infinity ? 'no helicopter fired twice' : `shortest gap between two shots from one helicopter: ${quickest.toFixed(2)} s`);
+
+  const early = heli.filter((q) => q.sector <= 4);
+  check('in sectors 3 and 4 helicopters fire straight ahead only', early.every((q) => Math.abs(q.vx) < 1e-6),
+    `${early.length} shots, largest sideways speed ${Math.max(0, ...early.map((q) => Math.abs(q.vx))).toFixed(2)}`);
+
+  // Aimed, later on — but at where the plane is, with no allowance for where
+  // it is heading: the sideways aim must match the plane's present offset.
+  const late = heli.filter((q) => q.sector >= 5);
+  const aimErr = late.map((q) => Math.abs(q.vx / -q.vz - q.toPlayerX / q.ahead));
+  check('from sector 5 they aim at where the plane is, not where it is going', late.length >= 2 && Math.max(...aimErr) < 0.03,
+    `${late.length} shots, worst aim error ${Math.max(0, ...aimErr).toFixed(3)}`);
+  check('nothing shoots back before sector 3, in flight either', shotsLog.every((q) => q.sector >= 3));
+}
 
 const failed = results.filter((r) => !r).length;
 console.log(failed ? `\n${failed} of ${results.length} FAILED` : `\nall ${results.length} simulation checks passed`);

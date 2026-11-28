@@ -13,7 +13,9 @@ Jogável em teclado, toque e gamepad, com tela de início, pausa e mudo.
 Segundo playtest aplicado: tiro em diagonal, casamatas na beira d'água,
 postos F-U-E-L de quatro letras, curva de dificuldade pela metade.
 Terceiro: setores alternam rio aberto e canal duplo longo e reto, como no
-original. Três gates verdes.
+original. Quarto: helicóptero dá um tiro por vez, reto nos setores 3–4 e
+mirado só a partir do 5; nenhum tiro inimigo sai de trás do avião. Três gates
+verdes.
 
 ```
 npm install
@@ -82,13 +84,15 @@ fixos em `shots/`. Reprova em:
 - **três mortes no mesmo ponto** — uma morte para inimigo é o bot jogando mal;
   três no mesmo lugar é um lugar por onde ninguém passa.
 
-`npm run sim` roda em Node, sem navegador: 28 asserções sobre o que o segundo
-playtest reclamou, cada uma fixada como regra — pista livre no início e no
+`npm run sim` roda em Node, sem navegador: 40 asserções sobre o que os
+playtests reclamaram, cada uma fixada como regra — pista livre no início e no
 respawn, nada atira de volta antes do setor 3, navio nunca sai da água (testado
 nos dois canais de cada ilha), posto perde uma letra por tiro com 0,35 s de
 graça, voar devagar reabastece mais, ângulos do tiro diagonal, e a janela real
 para destruir uma casamata (0,40–0,47 s de aproximação, medida de 2 em 2
-unidades).
+unidades). Um voo inteiro do piloto por sete setores registra **todo** tiro
+inimigo — origem, direção, intervalo — e reprova se algum sair de trás, se um
+helicóptero atirar duas vezes seguidas, ou se mirar antes do setor 5.
 
 `npm run interact` cobre o que o piloto automático nunca toca — os caminhos que
 uma pessoa usa: tela de início, pausa, mudo, polegar no vidro (eventos de toque
@@ -196,6 +200,24 @@ Terceiro playtest ("canal estreito e curvo em dupla, fica bem difícil"):
     rio, um helicóptero num braço alcançava quem estava no outro. Tiros
     inimigos param no terreno, como os do jogador.
 
+Quarto playtest ("triplo direcionado é covardia", "tomei tiro vindo de trás"):
+
+23. **Rajada tripla com predição.** Três tiros por rajada, cada um mirado em
+    onde o avião *estaria*. Agora é um tiro por vez; nos setores 3 e 4 ele
+    sai reto pela linha do próprio helicóptero (desvia-se saindo da frente),
+    e do setor 5 em diante mira onde o avião *está*, sem predição — quem se
+    move, escapa.
+24. **Casamata atirando pelas costas.** O cone de tiro era medido só em
+    ângulo e alcance; com o avião já passando, o tiro vinha de lado ou de
+    trás, fora da tela. A casamata só atira em quem ainda está chegando (25
+    unidades antes dela, no mínimo) e todo projétil viaja rio abaixo.
+25. **Relógio de tiro que nunca vencia.** Achado pelo teste novo: o relógio do
+    helicóptero só corria dentro da janela de tiro, que o avião atravessa em
+    um segundo e meio — com o intervalo dos setores 3–4 ele quase nunca
+    atirava, e a regra "reto no começo" não teria o que mostrar. O relógio
+    corre desde que o helicóptero entra em vista; o aviso (tell) continua só
+    podendo começar dentro da janela.
+
 ## Como a fase 2 foi feita
 
 Seis agentes em paralelo, cada um dono de um conjunto disjunto de arquivos,
@@ -206,7 +228,9 @@ juntos.
 
 ## Próximo
 
-Terceiro playtest: a curva foi cortada pela metade e o tiro diagonal é novo —
+O helicóptero agora atira de fato nos setores 3–4 (antes quase nunca) — um
+tiro reto por passagem; se ficou fácil ou chato demais, é ajuste de uma
+coluna em `DIFFICULTY`. A curva foi cortada pela metade e o tiro diagonal é novo —
 a janela para acertar uma casamata está medida, mas se ela é *gostosa* de
 acertar só um jogador diz. Escolha do motor de
 ouvido. Teste em celular de verdade — toque e retrato foram verificados por
