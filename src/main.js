@@ -3,6 +3,7 @@ import { Input } from './core/input.js';
 import { Autopilot } from './core/autopilot.js';
 import { Terrain } from './world/terrain.js';
 import { Water } from './world/water.js';
+import { Scenery } from './world/scenery.js';
 import { riverHalfWidth } from './world/river.js';
 import { Game, FUEL_MAX } from './game/game.js';
 import { CameraRig } from './view/rig.js';
@@ -78,6 +79,7 @@ camera.layers.enable(1);
 const audio = new Audio({ engine: engineVariant });
 const terrain = new Terrain(scene);
 const water = new Water(scene, renderer);
+const scenery = new Scenery(scene);
 const game = new Game(scene, audio, { lives: startLives });
 const rig = new CameraRig(camera);
 const lighting = setupLighting(scene, renderer);
@@ -138,6 +140,7 @@ function setPaused(p) {
 }
 
 terrain.prime(game.player.pos.z);
+scenery.prime(game.player.pos.z);
 
 // Fast-forward the sim deterministically before the first frame. Used by the
 // screenshot harness so a capture always lands on the same world state.
@@ -148,6 +151,7 @@ if (warpSeconds > 0) {
     game.step(DT, input);
   }
   terrain.prime(game.player.pos.z);
+scenery.prime(game.player.pos.z);
 }
 
 /**
@@ -218,6 +222,7 @@ function frame(now) {
   const viewTime = game.time + idleClock;
 
   terrain.update(game.player.pos.z, 1);
+  scenery.update(game.player.pos.z, viewTime, 1);
   lighting.update(frameDt, game.player.pos.z, game.player.pos.x);
   renderer.shadowMap.needsUpdate = true;
   game.render(alpha);
@@ -324,7 +329,7 @@ window.addEventListener('blur', () => { if (mode === 'run') setPaused(true); });
 
 // Handle for the screenshot / benchmark harness.
 window.__rr = {
-  game, terrain, water, rig, post, audio, renderer, scene, camera, DT, SIM_HZ, THREE,
+  game, terrain, scenery, water, rig, post, audio, renderer, scene, camera, DT, SIM_HZ, THREE,
   get mode() { return mode; },
   get quality() { return quality; },
 };

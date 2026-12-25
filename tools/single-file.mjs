@@ -7,7 +7,7 @@ import { dirname } from 'node:path';
  *
  *   npm run build && node tools/single-file.mjs [out.html]
  */
-const out = process.argv[2] || 'dist/river-raid.html';
+const out = process.argv[2] || 'dist/rio-acima.html';
 let html = await readFile('dist/index.html', 'utf8');
 
 const tag = html.match(/<script type="module" crossorigin src="\.\/assets\/([^"]+)"><\/script>\n?/);

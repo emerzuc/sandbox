@@ -1,8 +1,16 @@
 import { FUEL_MAX } from '../game/game.js';
 import { clamp01 } from '../core/math.js';
+import { GAME, BIOME_LABEL } from '../art/identity.js';
+import { BIOMES } from '../art/direction.js';
 
 const $ = (id) => document.getElementById(id);
 const BEST_KEY = 'rr3d.best';
+
+/** "TRECHO 3 · MATA FUNDA" where a new place begins, the number alone after. */
+function stretchName(n) {
+  const b = BIOMES.find((q) => q.startSector === n);
+  return `${GAME.stretch} ${n}${b ? ` · ${BIOME_LABEL[b.name]}` : ''}`;
+}
 
 export class Hud {
   constructor() {
@@ -49,6 +57,7 @@ export class Hud {
     if (key === this._card) return;
     this._card = key;
     this.center.classList.toggle('hidden', !key);
+    this.center.classList.toggle('cover', key.startsWith('ready'));
     this.crosshair.style.opacity = key ? '0' : '';
     if (!key) return;
     this.title.textContent = title;
@@ -71,7 +80,7 @@ export class Hud {
       const advanced = game.sector > this._sector;
       this._sector = game.sector;
       if (advanced && game.state === 'playing') {
-        this.banner.textContent = `SETOR ${game.sector}`;
+        this.banner.textContent = stretchName(game.sector);
         this.bannerT = 2.4;
       }
     }
@@ -122,8 +131,8 @@ export class Hud {
     if (mode === 'ready') {
       this.showCard(
         `ready-${touch}-${pad}`,
-        'River Raid 3D',
-        touch ? 'Toque para começar' : pad ? 'Aperte um botão para começar' : 'Aperte uma tecla ou clique para começar',
+        GAME.title,
+        touch ? 'Toque para decolar' : pad ? 'Aperte um botão para decolar' : 'Aperte uma tecla ou clique para decolar',
         touch ? 'Arraste para pilotar · para cima acelera, para baixo freia · o tiro é automático e sai em diagonal nas curvas'
           : pad ? 'Analógico pilota · gatilhos aceleram e freiam · A tiro reto · B tiro em diagonal · Start pausa'
           : 'A/D pilotar · W/S acelerar e frear · Z tiro reto · X tiro em diagonal, na direção da curva · P pausa · M som'
@@ -139,7 +148,7 @@ export class Hud {
       this.showCard(
         `over-${game.score}-${touch}-${pad}`,
         this._record ? 'Novo recorde' : 'Fim de jogo',
-        `${game.score} pontos · setor ${game.sector} · recorde ${this.bestScore}`,
+        `${game.score} pontos · trecho ${game.sector} · recorde ${this.bestScore}`,
         touch ? 'Toque para jogar de novo' : pad ? 'A para jogar de novo' : 'Enter para jogar de novo'
       );
     } else {

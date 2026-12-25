@@ -140,7 +140,7 @@ const landings = gates.map((gz) => {
 check('start and every checkpoint open on clear centreline water', landings.every((d) => d === Infinity),
   `first land on the centreline after: ${landings.map((d) => (d === Infinity ? '-' : d)).join(' ')}`);
 
-// --- double channels: long, straight, parallel, as in the original ---------
+// --- double channels: long, straight, parallel -----------------------
 const stretches = [];
 for (let k = 0; k < 12; k++) { const d = doubleChannel(k); if (d) stretches.push({ k, ...d }); }
 check('even sectors have one long double channel, odd sectors are open river',
@@ -222,23 +222,23 @@ check('a respawn opens on empty water too', game.state === 'playing' && Math.abs
 run(3, input(), null, false);
 check('and a player who touches nothing survives three seconds of it', game.state === 'playing' && game.deaths.length === 1, JSON.stringify(game.deaths));
 
-// --- depot: one letter per shot, nearest first, with a grace period --------
+// --- depot: one pad per shot, nearest first, with a grace period --------
 game.reset(); freeze();
 let depot = addDepot(game.player.pos.z + 130);
 const losses = [];
 let last = 4;
 run(6, input({ firing: true }), () => { if (depot.segs !== last) { losses.push(game.time); last = depot.segs; } });
 const gaps = losses.slice(1).map((t, i) => t - losses[i]);
-check('holding fire takes the depot one letter at a time', losses.length === 4 && gaps.every((g) => g >= 0.35 - 1e-6),
+check('holding fire takes the depot one pad at a time', losses.length === 4 && gaps.every((g) => g >= 0.35 - 1e-6),
   `gaps ${gaps.map((g) => g.toFixed(2)).join(' ')} s`);
-check('each letter scores 20; the depot is gone after the fourth', game.score === 80 && !game.ents.includes(depot));
+check('each pad scores 20; the depot is gone after the fourth', game.score === 80 && !game.ents.includes(depot));
 
 game.reset(); freeze();
 depot = addDepot(game.player.pos.z + 130);
 run(6, input({ firing: true }), () => depot.segs === 4);
 const after = depot.segs;
 run(0.5, input());
-check('letting go after the first letter keeps the other three', after === 3 && depot.segs === 3);
+check('letting go after the first pad keeps the other three', after === 3 && depot.segs === 3);
 
 // --- refuelling: long enough to matter, and slower is better ---------------
 const drink = (throttle) => {
@@ -257,7 +257,7 @@ game.reset(); freeze(); game.fuel = 45;
 depot = addDepot(game.player.pos.z + 300); depot.segs = 2;
 let g2 = 0; let pv = game.fuel;
 run(6, input(), () => { if (game.fuel > pv) g2 += game.fuel - pv; pv = game.fuel; });
-check('two letters left give about half the fuel', g2 > cruise * 0.38 && g2 < cruise * 0.68, `${g2.toFixed(0)} vs ${cruise.toFixed(0)}`);
+check('two pads left give about half the fuel', g2 > cruise * 0.38 && g2 < cruise * 0.68, `${g2.toFixed(0)} vs ${cruise.toFixed(0)}`);
 
 // --- auto-fire spares the depot --------------------------------------------
 game.reset(); freeze();

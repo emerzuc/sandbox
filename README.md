@@ -1,21 +1,28 @@
-# River Raid 3D — retrofit
+# Rio Acima
 
-Retrofit em 3D do clássico do Atari 2600, em Three.js. Direção de arte:
-**a arte da caixa de 1982, não os pixels** — vale dramático, sol rasante,
-avião minúsculo contra paisagem imensa. Ver `src/art/direction.js`.
+Arcade de voo em Three.js. Máquinas em forma de bicho represaram um rio
+brasileiro; você pilota o **Martim**, um avião-martim-pescador, e sobe a
+correnteza abrindo as comportas uma a uma. Título provisório: ele mora em
+`src/art/identity.js` (e na aba, em `index.html`).
 
-**Estado: fase 3 — conteúdo.** Vertical slice completa (água refletiva,
-terreno pintado com sombras, pós, áudio sintetizado, modelos, VFX) mais:
-aviso de combustível no contorno da tela, marcador de posição, raspão com
-penalidade de combustível, ilhas com proa, cinco tipos de inimigo com curva
-de dificuldade por setor, três biomas com domo de céu, recorde persistente.
-Jogável em teclado, toque e gamepad, com tela de início, pausa e mudo.
-Segundo playtest aplicado: tiro em diagonal, casamatas na beira d'água,
-postos F-U-E-L de quatro letras, curva de dificuldade pela metade.
-Terceiro: setores alternam rio aberto e canal duplo longo e reto, como no
-original. Quarto: helicóptero dá um tiro por vez, reto nos setores 3–4 e
-mirado só a partir do 5; nenhum tiro inimigo sai de trás do avião. Três gates
-verdes.
+Jogo original: nome, personagens, visual, mundo e som são próprios. O projeto
+começou como um estudo de um clássico do gênero; aquela versão está preservada
+no commit `a0cd0c2`.
+
+**Estado: pacote 1 — identidade, cenário e legibilidade.**
+
+| Quem | O que faz | Cor |
+|---|---|---|
+| Jacaré | patrulha de margem a margem | laranja-brasa |
+| Libélula | paira e atira, um tiro por vez, a partir do trecho 3 | violeta |
+| Vespa | mergulha rio abaixo | amarelo e preto |
+| Baiacu | fica ancorado no ar, fechando um caminho | rosa |
+| Caranguejo | canhão na margem; só o tiro diagonal alcança | vermelho |
+| Comporta | fecha o rio inteiro; atire para abrir | aço com roda dourada |
+| Vitórias-régias | quatro folhas de néctar; voe por cima para reabastecer | verde, miolo dourado |
+
+Três lugares: **Chapada** (trechos 1–2), **Mata Funda** (3–4) e **Cidade
+Afogada** (5 em diante).
 
 ```
 npm install
@@ -23,7 +30,7 @@ npm run dev      # http://127.0.0.1:5173
 npm run sim      # gate de simulação: regras e geração do mundo, em Node puro
 npm run shots    # gate de mundo e render (headless, SwiftShader)
 npm run interact # gate de interação: início, pausa, mudo, toque, game over
-npm run single   # build em um único HTML autocontido (dist/river-raid.html)
+npm run single   # build em um único HTML autocontido (dist/rio-acima.html)
 ```
 
 | | Pilotar | Acelerar / frear | Atirar | Pausa |
@@ -34,7 +41,7 @@ npm run single   # build em um único HTML autocontido (dist/river-raid.html)
 
 O tiro em diagonal herda o movimento lateral do avião — sai para o lado em que
 você está indo, e abre mais quanto mais devagar: 26° a toda, 32° no cruzeiro,
-37° freando. É o único que alcança as casamatas da margem, e estilhaça ao bater
+37° freando. É o único que alcança os caranguejos da margem, e estilhaça ao bater
 no barranco.
 
 Nada se move até o primeiro input; perder o foco pausa. Parâmetros de URL:
@@ -47,7 +54,8 @@ Nada se move até o primeiro input; perder o foco pausa. Parâmetros de URL:
 |---|---|
 | `world/river.js` | O mundo como função pura de `(x, z)`: meandro, largura, SDF da margem, altura. Setores ímpares são rio aberto; os pares têm um **canal duplo** de 510 unidades em que o rio para de serpentear e de variar de largura — dois braços retos, paralelos, de largura constante (≥ 28) |
 | `world/terrain.js` | Chunks em streaming, 1 por frame; casters de sombra janelados |
-| `world/terrainMaterial.js` | Albedo por declive/altitude/margem, oclusão pré-calculada por vértice, bounce da parede iluminada |
+| `world/terrainMaterial.js` | Albedo por declive/altitude/margem, camadas de rocha, verde no chão plano, oclusão pré-calculada por vértice, bounce da parede iluminada |
+| `world/scenery.js` | Árvores, buritis, palafitas, ruínas e cachoeiras: plantio puro por chunk, uma `InstancedMesh` por tipo (um draw por tipo), fora do reflexo |
 | `world/water.js` | Reflexão planar (half-res, far 760), refração por profundidade, flow map, espuma pela SDF |
 | `view/lighting.js` | Sol rasante com shadow box que segue o jogador e snap a texel; névoa colorida |
 | `view/post.js` | Bloom → grade (ACES, saturação, contraste, vinheta, motion blur por reprojeção) → SMAA → grain |
@@ -56,9 +64,10 @@ Nada se move até o primeiro input; perder o foco pausa. Parâmetros de URL:
 | `view/shaderGuards.js` | Guarda da normal flat-shaded contra `normalize(0)` |
 | `audio/` | Motor por RPM sem batimento, reverb do cânion por largura, mixagem que muda com combustível baixo |
 | `game/game.js` | Sim a 120 Hz com interpolação; relógio de tensão (combustível); raspão; projéteis hostis com um dono só |
-| `game/entities.js` | Navio (preso ao seu canal), helicóptero (rajada com tell), caça, casamata na beira d'água, balão de barragem, posto F-U-E-L de quatro letras, ponte, pedra de proa; `DIFFICULTY` por setor, um inimigo novo por setor |
+| `game/entities.js` | Os sete tipos (os `kind` internos seguem `ship`, `heli`, `jet`, `balloon`, `tank`, `bridge`, `fuel`); `DIFFICULTY` por trecho; máquinas distantes são desenhadas até 1,75× maiores e voltam ao tamanho real a 170 unidades, antes de poderem colidir |
 | `view/marker.js` | Sombra de gameplay sob o avião — a sombra física, com sol rasante, cairia deslocada e informaria errado |
-| `art/direction.js` | Paleta única **e** `BIOMES`: deserto âmbar (1–2), gorja de basalto (3–4), frio alto (5+), blend de 400 unidades a partir da ponte |
+| `art/direction.js` | Paleta única **e** `BIOMES`: chapada (1–2), mata (3–4), cidade afogada (5+), blend de 400 unidades a partir da comporta |
+| `art/identity.js` | Nome do jogo, frase de abertura, nomes dos lugares |
 | `core/input.js` | Teclado, toque e gamepad atrás de uma interface analógica; bordas com latch |
 | `view/sky.js` | Domo de céu em três paradas que os biomas pintam; a água reflete |
 | `core/autopilot.js` | Piloto determinístico — é o harness, não feature |
@@ -228,10 +237,6 @@ juntos.
 
 ## Próximo
 
-O helicóptero agora atira de fato nos setores 3–4 (antes quase nunca) — um
-tiro reto por passagem; se ficou fácil ou chato demais, é ajuste de uma
-coluna em `DIFFICULTY`. A curva foi cortada pela metade e o tiro diagonal é novo —
-a janela para acertar uma casamata está medida, mas se ela é *gostosa* de
-acertar só um jogador diz. Escolha do motor de
-ouvido. Teste em celular de verdade — toque e retrato foram verificados por
-evento sintético e screenshot, não por um polegar. Gate de fps em GPU real.
+Pacote 2: clímax a cada três trechos, conteúdo além do trecho 6, e risco que
+recompensa. Em aberto: nome definitivo, celular real, fps em GPU real — o
+cenário acrescentou ~25 draws, dentro do teto, mas só SwiftShader mediu.

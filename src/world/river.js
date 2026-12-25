@@ -39,17 +39,15 @@ export const GATE_SPACING = 1000;
 /**
  * DOUBLE CHANNELS
  *
- * The original River Raid is built out of long, straight, parallel channels:
- * the river forks around a strip of land, the two arms run side by side for a
- * good while, and they rejoin. The first islands here were the opposite —
- * short, dropped into a river that kept meandering underneath them — and the
- * playtest named the result exactly: a channel that is narrow *and* curved.
+ * The first islands here were short, dropped into a river that kept meandering
+ * underneath them, and the playtest named the result exactly: a channel that is
+ * narrow *and* curved.
  *
  * So an island is now a stretch, not a blob. A sector either has one long
  * double channel or none. For as long as it lasts the river stops wandering
  * (the centreline is pulled to where it stands mid-stretch) and stops
  * breathing (the width is held), so both arms are straight, parallel and of
- * constant width, the way the 2600 drew them. The meander and the width ease
+ * constant width. The meander and the width ease
  * in and out over a ramp either side, so the river bends *into* the stretch
  * and is straight *through* it.
  *
@@ -60,8 +58,7 @@ export const GATE_SPACING = 1000;
  * double channel. A coin per sector was tried first and gave four doubles in
  * a row, with no open reach for a shore battery until sector 8. Alternating
  * gives each sector a character instead — open water with guns on the banks,
- * then twin channels with ships in them — which is how the original paces
- * itself.
+ * then twin channels with boats in them.
  */
 // Far enough past the gate that a plane set down there has three clear seconds
 // at cruise before the prow.
@@ -74,8 +71,7 @@ const STRAIGHTEN = 0.88;
 const DOUBLE_HALF_W_MIN = 34;
 /**
  * Floor under the narrower arm. The plane is 13 across; at 24 an arm was under
- * two plane-widths and read as a slot from the cockpit. The original's arms
- * are nearer three.
+ * two plane-widths and read as a slot from the cockpit. Nearer three is comfortable.
  */
 const ARM_MIN = 28;
 /** The strip of land, as a fraction of the base half-width. */
@@ -197,6 +193,32 @@ export function shoreSDF(x, z) {
 }
 
 /**
+ * How stepped the hills are, by place: tableland is all ledges, forest hills
+ * are round, the drowned city sits in old quarry terraces. Keyed to the same
+ * stretches as BIOMES in art/direction.js and eased over the same distance.
+ */
+const TERRACE_H = 11;
+const TERRACE = [0.92, 0.92, 0.3, 0.3, 0.65];
+let _tz = NaN;
+let _ta = 0;
+function terraceAmt(z) {
+  if (z === _tz) return _ta;
+  const k = Math.max(0, Math.floor(z / GATE_SPACING));
+  const at = (i) => TERRACE[Math.min(TERRACE.length - 1, Math.max(0, i))];
+  _tz = z;
+  _ta = lerp(at(k - 1), at(k), smoothstep(clamp01((z - k * GATE_SPACING) / 400)));
+  return _ta;
+}
+
+/** Flat tread, steep riser. */
+function terrace(h, amt) {
+  const u = h / TERRACE_H;
+  const f = Math.floor(u);
+  const step = (f + smoothstep(clamp01((u - f - 0.62) / 0.38))) * TERRACE_H;
+  return h + (step - h) * amt;
+}
+
+/**
  * Terrain elevation. Continuous across the shoreline (every term vanishes at
  * sd = 0), so the mesh has no crack where the riverbed meets the bank.
  */
@@ -219,7 +241,9 @@ export function terrainHeight(x, z) {
   // Floor the land just above the waterline; the floor itself fades out at the
   // shore so the surface stays continuous across sd = 0.
   const floor = 1.2 * smoothstep(clamp01(sd / 16));
-  return WATER_Y + Math.max(rise + hills + ridge, floor);
+  const h = Math.max(rise + hills + ridge, floor);
+  // Ledges start inland too: the bank itself is gameplay and keeps its shape.
+  return WATER_Y + (inland > 0 ? h + (terrace(h, terraceAmt(z)) - h) * inland : h);
 }
 
 /**

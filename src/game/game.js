@@ -19,14 +19,14 @@ const CULL_BEHIND = 90;
 export const FUEL_MAX = 100;
 const FUEL_DRAIN_BASE = 1.55;
 const FUEL_DRAIN_SPEED = 2.6;
-// Tuned to the depot's length: a clean pass over all four letters at cruise is
+// Tuned to the depot's length: a clean pass over all four pads at cruise is
 // worth about half a tank, throttled right back nearly a full one, flat out a
-// third. Every letter shot away takes its quarter with it. Speed costs fuel
+// third. Every pad shot away takes its quarter with it. Speed costs fuel
 // twice — once to burn, once to miss.
 const FUEL_REFILL = 84;
 // How far to the side of the depot the plane still drinks.
 const FUEL_REACH = 4.5;
-// After a letter goes, the next one cannot be hit for this long. Holding the
+// After a pad goes, the next one cannot be hit for this long. Holding the
 // trigger would otherwise erase the whole depot in under half a second; this
 // leaves time to notice and let go. Shots that arrive meanwhile are absorbed.
 const FUEL_SHIELD = 0.35;
@@ -578,12 +578,12 @@ export class Game {
 
   // ------------------------------------------------------------- fuel depot
 
-  /** World z of the near end of the letters still standing. */
+  /** World z of the near end of the pads still afloat. */
   depotNearZ(e) {
     return e.pos.z - FUEL_HALF_LEN + (FUEL_SEGS - e.segs) * FUEL_SEG_LEN;
   }
 
-  /** One shot, one letter — nearest first. Inside the grace period: nothing. */
+  /** One shot, one pad — nearest first. Inside the grace period: nothing. */
   hitDepot(e, index) {
     if (e.shield > 0) return;
     this._tip.set(e.pos.x, 3, this.depotNearZ(e) + FUEL_SEG_LEN / 2);
@@ -624,7 +624,7 @@ export class Game {
   bulletHits(b, e) {
     if (e.kind === 'rock' || SPEC[e.kind].shootable === false) return false;
     if (e.kind === 'fuel') {
-      // Plan view, as in the original: the letters lie flat under the shot.
+      // Plan view: the pads lie flat under the shot.
       return (
         Math.abs(b.pos.x - e.pos.x) < FUEL_HALF_W + 0.7 &&
         b.pos.z > this.depotNearZ(e) - 1.5 && b.pos.z < e.pos.z + FUEL_HALF_LEN
@@ -704,7 +704,7 @@ export class Game {
     this.planeMesh.visible =
       this.state === 'playing' && (p.invuln <= 0 || Math.floor(this.time * 14) % 2 === 0);
 
-    for (const e of this.ents) syncEntityMesh(e, alpha);
+    for (const e of this.ents) syncEntityMesh(e, alpha, p.pos.z);
     for (const b of this.bullets) b.mesh.position.lerpVectors(b.prevPos, b.pos, alpha);
     for (const s of this.shots) s.mesh.position.lerpVectors(s.prevPos, s.pos, alpha);
   }

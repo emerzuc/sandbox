@@ -12,12 +12,12 @@ export const BRIDGE_SPACING = GATE_SPACING;
 const FUEL_SPACING = 700;
 
 /**
- * The depot is the original's: four long tanks in a row down the river,
- * lettered F-U-E-L, red and white. Long on purpose — the old single tank gave
+ * A depot is four giant water lilies in a row down the river, each holding a
+ * quarter of the nectar. Long on purpose — the first, a single tank, gave
  * a third of a second of refuelling at cruise, which is a pickup, not a
  * decision. Forty-four units is over half a second at cruise and nearly a full
  * second throttled back, so slowing down to drink is a real choice again.
- * Segment 0 is the near end (the L): a shot takes the nearest letter first.
+ * Segment 0 is the near end of the row: a shot takes the nearest pad first.
  */
 export const FUEL_SEGS = 4;
 export const FUEL_SEG_LEN = 11;
@@ -45,7 +45,7 @@ export const RUNWAY = 350;
  * regular target because it needs the angled shot and a deliberate swing
  * toward the bank it is on.
  *
- * `fuel.score` is per letter; game.js handles the depot's segments itself.
+ * `fuel.score` is per pad; game.js handles the depot's segments itself.
  */
 export const SPEC = {
   ship: { r: 6.0, score: 30, y: 0 },
@@ -252,9 +252,10 @@ function makeEntity(kind, x, y, z) {
     burstT: 0,
     burstInterval: 0,
     dip: 0,
+    beat: 0,
     // Balloon: the anchor it sways around.
     baseX: x,
-    // Fuel depot: letters still standing, and the grace period after one goes.
+    // Fuel depot: pads still afloat, and the grace period after one goes.
     segs: 0,
     shield: 0,
   };
@@ -571,8 +572,12 @@ function stepHeli(e, dt, player, game) {
   e.dip = damp(e.dip, telling ? 1 : 0, 10, dt);
 
   if (e.mesh) {
-    if (!e.part) e.part = e.mesh.getObjectByName('rotor');
-    if (e.part) e.part.rotation.y += dt * 34;
+    if (!e.part) e.part = e.mesh.getObjectByName('wings');
+    // Wing beat: the pair is modelled raised, and Y swings through zero (never
+    // exactly zero — a singular matrix has no normals).
+    e.beat += dt * 38;
+    const b = Math.sin(e.beat);
+    if (e.part) e.part.scale.y = Math.abs(b) < 0.06 ? 0.06 : b;
   }
 
   if (e.burstInterval <= 0 || !game || !game.hostileFire) return;
@@ -671,16 +676,32 @@ export function stepEntity(e, dt, player, game) {
   }
 }
 
+/**
+ * Machines are drawn larger the further off they are: true size inside
+ * GROW_NEAR, so what the player dodges is exactly what kills, and up to
+ * GROW_MAX beyond GROW_FAR, where the honest projection is a few pixels.
+ */
+const GROW_NEAR = 170;
+const GROW_FAR = 620;
+const GROW_MAX = 1.75;
+const GROWS = { ship: 1, heli: 1, jet: 1, tank: 1, balloon: 1 };
+
 /** Render transform for an entity, given the sim interpolation factor. */
-export function syncEntityMesh(e, alpha) {
+export function syncEntityMesh(e, alpha, playerZ = e.pos.z) {
   if (!e.mesh) return;
   e.mesh.position.lerpVectors(e.prevPos, e.pos, alpha);
+  if (GROWS[e.kind]) {
+    const t = clamp((e.pos.z - playerZ - GROW_NEAR) / (GROW_FAR - GROW_NEAR), 0, 1);
+    e.mesh.scale.setScalar(1 + (GROW_MAX - 1) * t);
+  }
   switch (e.kind) {
     case 'ship':
       e.mesh.rotation.y = e.vx > 0 ? -Math.PI / 2 : Math.PI / 2;
       break;
     case 'bridge':
       e.mesh.scale.x = e.halfWidth * 2;
+      if (!e.part) e.part = e.mesh.getObjectByName('wheel');
+      if (e.part) e.part.scale.x = 1 / (e.halfWidth * 2);
       break;
     case 'heli':
       // Nose dips as it settles to fire: the second half of the tell.

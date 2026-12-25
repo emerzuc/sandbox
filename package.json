@@ -1,7 +1,7 @@
 {
-  "name": "river-raid-3d",
+  "name": "rio-acima",
   "version": "0.1.0",
-  "description": "River Raid 3D — retrofit. Fase 1: greybox jogavel.",
+  "description": "Rio Acima — um voo arcade contra a correnteza, em Three.js.",
   "scripts": {
     "dev": "vite",
     "build": "vite build",

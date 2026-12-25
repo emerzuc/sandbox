@@ -1,5 +1,6 @@
 import { chromium } from 'playwright';
 import { preview } from 'vite';
+import { GAME } from '../src/art/identity.js';
 
 /**
  * Interaction gate. `npm run shots` always flies with ?auto, so it never
@@ -45,7 +46,7 @@ await page.waitForFunction('window.__rr !== undefined', null, { timeout: 30000 }
 await page.waitForTimeout(2500);
 
 // --- title card: nothing moves until the player says so ---------------------
-check('starts on the title card', (await rr('rr.mode')) === 'ready' && (await card()) === 'River Raid 3D');
+check('starts on the title card', (await rr('rr.mode')) === 'ready' && (await card()) === GAME.title && (await page.title()) === GAME.title);
 check('sim is frozen on the title card', (await rr('g.time')) === 0 && (await rr('g.player.pos.z')) === 0);
 
 await page.keyboard.press('KeyM');

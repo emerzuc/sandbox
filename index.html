@@ -1,7 +1,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <link rel="icon" href="data:,">
-<title>River Raid 3D</title>
+<title>Rio Acima</title>
 <style>
   :root { color-scheme: dark; }
   * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -13,8 +13,8 @@
 
   #hud {
     position: fixed; inset: 0; pointer-events: none;
-    font: 500 13px/1.4 ui-monospace, "SF Mono", Menlo, monospace;
-    color: #e8eaed; text-shadow: 0 1px 3px rgba(0,0,0,.85);
+    font: 600 13px/1.4 "Avenir Next", "Trebuchet MS", "Segoe UI", system-ui, sans-serif;
+    color: #f7efdf; text-shadow: 0 1px 3px rgba(0,0,0,.85);
     letter-spacing: .04em;
   }
   .panel { position: absolute; padding: 14px 18px; }
@@ -22,15 +22,16 @@
   #topright { top: 0; right: 0; text-align: right; }
   #bottom   { left: 0; right: 0; bottom: 0; padding: 18px; display: flex; gap: 22px; align-items: flex-end; }
 
-  .label { font-size: 10px; opacity: .5; letter-spacing: .14em; text-transform: uppercase; }
-  .value { font-size: 22px; font-variant-numeric: tabular-nums; }
+  .label { font-size: 10px; opacity: .75; letter-spacing: .14em; text-transform: uppercase; }
+  .value { font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; }
 
-  .bar { width: 260px; height: 9px; background: rgba(255,255,255,.12); border-radius: 1px; overflow: hidden; }
-  .bar > i { display: block; height: 100%; width: 100%; background: #e8eaed; transform-origin: left; transition: background .2s; }
+  .bar { width: 260px; height: 11px; background: rgba(12,40,48,.45); border-radius: 6px; overflow: hidden; }
+  .bar > i { display: block; height: 100%; width: 100%; background: #ffc84a; transform-origin: left; transition: background .2s; }
   .bar.warn > i { background: #ffb020; }
   .bar.crit > i { background: #ff4d4d; }
 
   #speedbar { width: 120px; }
+  #speedbar > i { background: #2fd6cc; }
 
   #center {
     position: absolute; inset: 0; display: grid; place-content: center;
@@ -39,6 +40,12 @@
   #center.hidden { display: none; }
   #center { padding: 0 20px; background: radial-gradient(ellipse at center, rgba(8,10,12,.55), transparent 62%); }
   #center h1 { font-size: 34px; font-weight: 600; letter-spacing: .06em; text-wrap: balance; }
+  #emblem, #c-tag { display: none; }
+  #center.cover { background: linear-gradient(to bottom, rgba(10,38,46,.72), rgba(10,38,46,.28) 60%, rgba(10,38,46,.6)); }
+  #center.cover #emblem { display: block; width: min(300px, 60vw); margin: 0 auto; }
+  #center.cover #c-tag { display: block; font-size: 17px; }
+  #center.cover h1 { font-size: clamp(44px, 9vw, 92px); font-weight: 900; line-height: 1; letter-spacing: .02em; text-transform: uppercase; }
+  #center.cover #c-sub { margin-top: 14px; color: #ffc84a; font-weight: 800; font-size: 17px; }
   #center p  { font-size: 14px; opacity: .9; }
   #center p#c-keys { font-size: 12px; opacity: .6; max-width: 46ch; margin: 0 auto; text-wrap: balance; }
 
@@ -97,7 +104,7 @@
 
   #banner {
     position: absolute; left: 0; right: 0; top: 24%; text-align: center;
-    font-size: 30px; font-weight: 600; letter-spacing: .34em; opacity: 0;
+    font-size: 32px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; opacity: 0;
     will-change: opacity;
   }
   .value.pop { animation: pop .2s ease-out; }
@@ -114,14 +121,14 @@
   <div id="edgeL"></div>
   <div id="edgeR"></div>
   <div class="panel" id="topleft">
-    <div class="label">Score</div>
+    <div class="label">Pontos</div>
     <div class="value" id="score">0</div>
     <div class="label" style="margin-top:6px">Recorde</div>
     <div class="value" id="best" style="font-size:15px">0</div>
   </div>
 
   <div class="panel" id="topright">
-    <div class="label">Aviões</div>
+    <div class="label">Martins</div>
     <div class="value" id="lives">3</div>
   </div>
 
@@ -130,7 +137,7 @@
 
   <div class="panel" id="bottom">
     <div>
-      <div class="label">Combustível</div>
+      <div class="label">Néctar</div>
       <div class="bar" id="fuelbar"><i></i></div>
     </div>
     <div>
@@ -138,13 +145,21 @@
       <div class="bar" id="speedbar"><i></i></div>
     </div>
     <div>
-      <div class="label">Setor</div>
+      <div class="label">Trecho</div>
       <div class="value" id="sector" style="font-size:15px">1</div>
     </div>
   </div>
 
   <div id="center">
-    <h1 id="c-title">River Raid 3D</h1>
+    <svg id="emblem" viewBox="0 0 220 120" aria-hidden="true">
+      <circle cx="112" cy="60" r="50" fill="#f08a2c"/>
+      <path d="M62 76q25-9 50 0t50 0v8q-25 9-50 0t-50 0zM74 94q19-7 38 0t38 0v7q-19 7-38 0t-38 0z" fill="#0c3a46"/>
+      <path d="M214 49 140 38c-8-13-27-15-38-5L88 27l6 12-16-3 10 13C66 57 44 70 22 92l30-6-12 16c34-6 70-20 92-44z" fill="#14b8b0"/>
+      <path d="M140 38c-3 12-16 22-34 26 14 2 26-2 34-10l74-5z" fill="#f4ead6"/>
+      <path d="M214 49 146 41l-3 10z" fill="#23272c"/><circle cx="130" cy="42" r="4" fill="#23272c"/>
+    </svg>
+    <h1 id="c-title">Rio Acima</h1>
+    <p id="c-tag">Represaram o rio. Suba a correnteza e abra as comportas.</p>
     <p id="c-sub"></p>
     <p id="c-keys"></p>
   </div>

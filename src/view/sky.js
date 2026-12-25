@@ -2,15 +2,10 @@ import * as THREE from 'three';
 import { PALETTE, biomeAt } from '../art/direction.js';
 
 /**
- * Sky dome. The palette has carried skyZenith / skyMid / skyHorizon since the
- * art direction was written, and the biomes blend them — but until now nothing
- * drew them: the background was the fog colour, flat. The 1982 box art is
- * *built* on its sky gradient, and the water is a near-mirror that reflects
- * whatever is up there, so a real sky lifts both halves of the frame at once.
- *
- * One inverted sphere that rides with the camera. It writes no depth, so the
- * post chain still treats it as background (no motion blur on the sky), and
- * it sits on layer 0, so the water's mirrored camera sees it too.
+ * Sky dome: three stops of the biome's sky, a sun, and long flat evening
+ * clouds. One inverted sphere that rides with the camera. It writes no depth,
+ * so the post chain still treats it as background, and it sits on layer 0, so
+ * the water's mirrored camera sees it too.
  */
 
 const RADIUS = 1600;
@@ -24,6 +19,7 @@ export class Sky {
       uMid: { value: new THREE.Color() },
       uHorizon: { value: new THREE.Color() },
       uFog: { value: new THREE.Color() },
+      uCloud: { value: new THREE.Color() },
       uSunColor: { value: new THREE.Color() },
       uSunDir: { value: sun },
     };
@@ -51,8 +47,16 @@ export class Sky {
         uniform vec3 uHorizon;
         uniform vec3 uFog;
         uniform vec3 uSunColor;
+        uniform vec3 uCloud;
         uniform vec3 uSunDir;
         varying vec3 vDir;
+
+        float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+        float vn(vec2 p) {
+          vec2 i = floor(p), f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y);
+        }
 
         void main() {
           vec3 d = normalize(vDir);
@@ -63,6 +67,12 @@ export class Sky {
           vec3 sky = mix(uHorizon, uMid, smoothstep(0.0, 0.22, y));
           sky = mix(sky, uZenith, smoothstep(0.18, 0.75, y));
 
+          // Clouds: noise stretched flat, on a plane overhead, so they run in
+          // long bars toward the horizon.
+          vec2 cp = d.xz / (max(y, 0.02) + 0.12);
+          float c = vn(cp * vec2(0.9, 2.6)) * 0.6 + vn(cp * vec2(2.3, 6.1) + 7.0) * 0.4;
+          sky = mix(sky, uCloud, smoothstep(0.52, 0.8, c) * smoothstep(0.03, 0.16, y) * 0.62);
+
           // The last few degrees above the horizon meet the fogged terrain,
           // so they must agree with the fog colour or the ridge line shows a
           // seam. Below the horizon (seen only in the reflection) it darkens.
@@ -70,7 +80,7 @@ export class Sky {
           sky *= 1.0 - 0.35 * smoothstep(0.0, -0.3, y);
 
           // Sun: a tight disc and a wide warm halo, both in the palette's sun
-          // colour. The halo is what gives the box art its raking glow.
+          // colour.
           float s = max(dot(d, uSunDir), 0.0);
           vec3 sun = uSunColor * (pow(s, 900.0) * 3.0 + pow(s, 14.0) * 0.45 + pow(s, 3.0) * 0.08);
 
@@ -93,6 +103,7 @@ export class Sky {
     this.uniforms.uMid.value.copy(b.skyMid);
     this.uniforms.uHorizon.value.copy(b.skyHorizon);
     this.uniforms.uFog.value.copy(b.fogColor);
+    this.uniforms.uCloud.value.copy(b.cloud);
     this.uniforms.uSunColor.value.copy(b.sunColor);
   }
 }

@@ -7,7 +7,7 @@ import { lerp } from '../core/math.js';
 /**
  * One sun, one ambient, one coloured fog. That is the whole rig.
  *
- * The box art gets its drama from a single low raking key and from what it
+ * The look gets its drama from a single low raking key and from what it
  * leaves dark, not from a lighting setup — every extra fill light we add is a
  * shadow we delete. So: a directional key at PALETTE.sunDirection casting real
  * shadows, a hemisphere for the sky/ground bounce, and warm fog so distance

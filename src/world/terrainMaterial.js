@@ -2,11 +2,11 @@ import { guardFlatNormals } from '../view/shaderGuards.js';
 import * as THREE from 'three';
 import { PALETTE, ATMOSPHERE, SCALE, biomeAt } from '../art/direction.js';
 import { clamp01, smoothstep } from '../core/math.js';
-import { valueNoise2, hash2 } from '../core/rng.js';
+import { valueNoise1, valueNoise2, hash2 } from '../core/rng.js';
 import { WORLD_SEED, riverCenterX, riverHalfWidth, islandAt, terrainHeight } from './river.js';
 
 /**
- * Terrain look. Box art, not pixels: the landscape is painted per-vertex from
+ * Terrain look: the landscape is painted per-vertex from
  * quantities the world function already knows about — slope, altitude, distance
  * to the shore, and a cheap baked occlusion — and then lit by one raking sun.
  *
@@ -19,7 +19,7 @@ import { WORLD_SEED, riverCenterX, riverHalfWidth, islandAt, terrainHeight } fro
  * FLAT SHADING IS KEPT, deliberately. It was doing real work in the greybox and
  * it does more work now: with a 2-unit grid the facets are small enough to read
  * as rock rather than as low-poly, and a hard value step between adjacent facets
- * under a low sun is exactly the airbrushed-cliff look the box art has. Smooth
+ * under a low sun is exactly the cut-paper cliff this game wants. Smooth
  * normals at this density turn every cliff into a soft gradient and — worse —
  * round off the bank, which rises over only ~16 units of shore distance and is
  * the one silhouette the player reads at speed. Colour, unlike lighting, still
@@ -30,7 +30,7 @@ import { WORLD_SEED, riverCenterX, riverHalfWidth, islandAt, terrainHeight } fro
 // ---------------------------------------------------------------- palette prep
 
 /**
- * The five paint colours for the vertex row being painted, linear (biomeAt
+ * The six paint colours for the vertex row being painted, linear (biomeAt
  * hands over Colors already converted from hex; vertex colours are never sRGB).
  *
  * Refilled from biomeAt(z) once per row rather than once per module: the biome
@@ -43,12 +43,14 @@ import { WORLD_SEED, riverCenterX, riverHalfWidth, islandAt, terrainHeight } fro
  * mixes what it is handed, and it still cannot produce a hue that is not one
  * of the five.
  */
-const PAINT = new Float64Array(15);
+const PAINT = new Float64Array(18);
 const P_SAND = 0;
 const P_LIT = 3;
 const P_SHADOW = 6;
 const P_CLIFF = 9;
 const P_HIGH = 12;
+const P_GRASS = 15;
+let grassAmt = 0;
 
 function loadPaint(z) {
   const b = biomeAt(z);
@@ -62,6 +64,9 @@ function loadPaint(z) {
   PAINT[P_CLIFF] = c.r; PAINT[P_CLIFF + 1] = c.g; PAINT[P_CLIFF + 2] = c.b;
   c = b.rockHigh;
   PAINT[P_HIGH] = c.r; PAINT[P_HIGH + 1] = c.g; PAINT[P_HIGH + 2] = c.b;
+  c = b.grass;
+  PAINT[P_GRASS] = c.r; PAINT[P_GRASS + 1] = c.g; PAINT[P_GRASS + 2] = c.b;
+  grassAmt = b.grassAmt;
 }
 
 const SUN = (() => {
@@ -90,8 +95,8 @@ const FACE_INV = 1 / 0.7;
  * Ceiling on how much rockShadow a sun-averted face may take. PALETTE.rockLit
  * and PALETTE.rockShadow describe how rock should *look* lit and shadowed, not
  * two albedos — painting a face rockShadow *and* then lighting it with ambient
- * alone applies the shadow twice and lands on black, which is the one thing the
- * box art never does. The paint tints; the sun and the shadow map do the rest.
+ * alone applies the shadow twice and lands on black, which is the one thing this
+ * look never does. The paint tints; the sun and the shadow map do the rest.
  */
 const SHADE_MAX = 0.55;
 const SLOPE_CLIFF_LO = 0.22; // ~top 13 % of slopes
@@ -104,6 +109,15 @@ const ALT_HIGH_LO = 1.5 * B; // ~median altitude
 const ALT_HIGH_INV = 1 / (2.2 * B); // fully pale at ~55, the top 8 % of ridges
 const SHORE_LO = 0.02 * RW;
 const SHORE_INV = 1 / (0.10 * RW);
+
+/**
+ * Strata. Bands of the cliff and high tones run level across every rock face,
+ * slightly tilted and wobbling so they read as bedding and not as contour
+ * lines. This is what turns a smooth slope into rock.
+ */
+const STRATA_FREQ = 0.55;
+const STRATA_DARK = 0.95;
+const STRATA_PALE = 0.75;
 
 const NOISE_SEED = WORLD_SEED ^ 0x5eed;
 const NOISE_FREQ = 0.03; // ~33-unit patches: bigger than a facet, smaller than a hill
@@ -402,23 +416,29 @@ export function decorateGeometry(geometry) {
       (1 - sstep((y - ALT_SAND_LO) * ALT_SAND_INV)) * (1 - sstep(slope * SLOPE_FLAT_INV));
     const tShore =
       (1 - sstep((sd - SHORE_LO) * SHORE_INV)) * (1 - sstep(slope * SLOPE_SHORE_INV));
-    const tSand = tLow > tShore ? tLow : tShore;
+    const patch = valueNoise2(x * NOISE_FREQ, z * NOISE_FREQ, NOISE_SEED);
+    // Green takes any flat ground off the beach. The noise frays its edge, and
+    // the biome decides how much of the flat ground gets any.
+    const wGrass = grassAmt * sstep((sd - 7) * 0.2) * (1 - sstep((slope - 0.1 - 0.16 * grassAmt) * 7)) *
+      sstep((patch - 0.62 + 0.6 * grassAmt) * 4);
+    const tSand = (tLow > tShore ? tLow : tShore) * (1 - wGrass);
 
-    const k1 = 1 - tSand;
+    const k1 = 1 - tSand - wGrass;
     const wHigh = k1 * tHigh;
     const k2 = k1 - wHigh;
-    const wCliff = k2 * tCliff;
-    const k3 = k2 - wCliff;
+    const bed = valueNoise1((y + x * 0.05 + (patch - 0.5) * 5) * STRATA_FREQ, NOISE_SEED ^ 0x57a);
+    const onFace = sstep((slope - 0.03) * 8);
+    const wCliff = k2 * Math.max(tCliff * (0.45 + 0.55 * bed), onFace * sstep((bed - 0.55) * 6) * STRATA_DARK);
+    const wPale = (k2 - wCliff) * onFace * sstep((0.36 - bed) * 6) * STRATA_PALE;
+    const k3 = k2 - wCliff - wPale;
     const wShadow = k3 * (1 - facing) * SHADE_MAX;
     const wLit = k3 - wShadow;
 
-    // Same operand order as the pre-biome paint: in biome 0 PAINT holds PALETTE
-    // verbatim and this must come out bit-identical, so nothing is reassociated.
-    const r = PAINT[P_SAND] * tSand + PAINT[P_HIGH] * wHigh + PAINT[P_CLIFF] * wCliff +
+    const r = PAINT[P_SAND] * tSand + PAINT[P_GRASS] * wGrass + PAINT[P_HIGH] * (wHigh + wPale) + PAINT[P_CLIFF] * wCliff +
       PAINT[P_LIT] * wLit + PAINT[P_SHADOW] * wShadow;
-    const g = PAINT[P_SAND + 1] * tSand + PAINT[P_HIGH + 1] * wHigh + PAINT[P_CLIFF + 1] * wCliff +
+    const g = PAINT[P_SAND + 1] * tSand + PAINT[P_GRASS + 1] * wGrass + PAINT[P_HIGH + 1] * (wHigh + wPale) + PAINT[P_CLIFF + 1] * wCliff +
       PAINT[P_LIT + 1] * wLit + PAINT[P_SHADOW + 1] * wShadow;
-    const b = PAINT[P_SAND + 2] * tSand + PAINT[P_HIGH + 2] * wHigh + PAINT[P_CLIFF + 2] * wCliff +
+    const b = PAINT[P_SAND + 2] * tSand + PAINT[P_GRASS + 2] * wGrass + PAINT[P_HIGH + 2] * (wHigh + wPale) + PAINT[P_CLIFF + 2] * wCliff +
       PAINT[P_LIT + 2] * wLit + PAINT[P_SHADOW + 2] * wShadow;
 
     // Value-only break-up: a scalar multiply cannot introduce a hue that is not
@@ -429,7 +449,7 @@ export function decorateGeometry(geometry) {
     // otherwise band across a whole hillside.
     const v =
       1 +
-      (valueNoise2(x * NOISE_FREQ, z * NOISE_FREQ, NOISE_SEED) - 0.5) * NOISE_PATCH +
+      (patch - 0.5) * NOISE_PATCH +
       (hash2(x, z, NOISE_SEED ^ 0x51ed) - 0.5) * NOISE_GRAIN;
     col[i3] = r * v;
     col[i3 + 1] = g * v;
@@ -518,6 +538,28 @@ export function setTerrainAtmosphere(fogColor, fogNear, fogFar, hazeStrength, am
   ATMO.uHazeNear.value = fogNear * 0.4;
   ATMO.uHazeFar.value = fogFar;
   ATMO.uBounce.value.copy(ambientGround).multiplyScalar(BOUNCE);
+}
+
+/**
+ * The same air for anything standing on the terrain: scenery that skipped this
+ * would stay crisp in front of a hill that had already gone to haze.
+ */
+export function injectHaze(shader) {
+  shader.uniforms.uHazeColor = ATMO.uHazeColor;
+  shader.uniforms.uHazeStrength = ATMO.uHazeStrength;
+  shader.uniforms.uHazeNear = ATMO.uHazeNear;
+  shader.uniforms.uHazeFar = ATMO.uHazeFar;
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', `#include <common>
+      uniform vec3 uHazeColor;
+      uniform float uHazeStrength;
+      uniform float uHazeNear;
+      uniform float uHazeFar;`)
+    .replace('#include <opaque_fragment>', `#include <opaque_fragment>
+      #ifdef USE_FOG
+        float hz = clamp( ( vFogDepth - uHazeNear ) / ( uHazeFar - uHazeNear ), 0.0, 1.0 );
+        gl_FragColor.rgb = mix( gl_FragColor.rgb, uHazeColor, hz * hz * uHazeStrength );
+      #endif`);
 }
 
 export function createTerrainMaterial() {

@@ -57,7 +57,7 @@ const RIPPLE_BIG = SCALE.riverWidthTypical * 0.95;
 const RIPPLE_SMALL = SCALE.riverWidthTypical * 0.27;
 const RIPPLE_TINY = SCALE.planeWingspan * 0.31;
 const FOAM_NOISE = SCALE.riverWidthTypical * 0.6;
-const FOAM_W = SCALE.riverWidthTypical * 0.085;
+const FOAM_W = SCALE.riverWidthTypical * 0.062;
 
 /**
  * Foam was authored against the placeholder grey key light and is now lit by a
@@ -67,7 +67,7 @@ const FOAM_W = SCALE.riverWidthTypical * 0.085;
  * than as water. Foam is lit spray, not an emitter: keep it under the bloom
  * knee and let the sun glitter be the only thing that blooms.
  */
-const FOAM_GAIN = 0.72;
+const FOAM_GAIN = 0.62;
 
 const REFLECT_FAR = 760;
 const FLOW_SPEED = SCALE.cruiseSpeed * 0.09;

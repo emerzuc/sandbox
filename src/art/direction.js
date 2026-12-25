@@ -1,80 +1,110 @@
 /**
- * ART DIRECTION — single source of truth. Fase 2.
+ * ART DIRECTION — the single source of colour. No other file holds a literal
+ * colour; if a hue is not here it is not in the game.
  *
- * "Box art, not pixels": the retrofit is not of the Atari 2600's pixels, it is
- * of the airbrushed sci-fi promise the 1982 cartridge box made to a kid who
- * then went home and played six coloured blocks. Dramatic valley, raking low
- * sun, tiny plane against an enormous landscape, saturated sky, hard silhouettes.
+ * The world is a Brazilian river seen from just above the canopy: layered
+ * sandstone tableland, then deep forest, then a drowned city at dusk. Three
+ * rules carry it:
  *
- * This choice is deliberately NOT photoreal. The browser loses that comparison,
- * and a stylised, high-contrast, atmosphere-led look plays to what Three.js is
- * actually good at: silhouette, scale, colour and light. No skin, no cloth, no
- * faces — none of the things that break down at this budget.
+ *   - The land is painted in *bands* — strata, not dunes. Rock is layered,
+ *     flat ground is green, and the river is the only smooth thing in frame.
+ *   - Every machine has a hue of its own and an eye that glows. You name the
+ *     threat by its colour before you can make out its shape.
+ *   - The Martim is cream and turquoise, and nothing hostile wears either.
  *
- * RULES FOR EVERY MODULE
- *   - Never hardcode a colour. Import it from here.
- *   - Never introduce a hue outside this palette. Coherence is the whole point:
- *     it is the difference between "art directed" and "six people guessed".
- *   - Values are linear-space friendly; the renderer runs ACES tone mapping at
- *     the exposure below.
- *
- * Changing the look of the whole game should mean editing this file and nothing
- * else. If it doesn't, something downstream has cheated.
- *
- * PALETTE and ATMOSPHERE below are the amber desert of sectors 1–2. The BIOMES
- * table at the bottom re-colours a subset of them for later sectors; consumers
- * that travel with the player read `biomeAt(z)` instead of the tables directly.
+ * PALETTE and ATMOSPHERE below are the tableland of stretches 1-2. The BIOMES
+ * table re-colours a subset of them further upriver; consumers that travel
+ * with the player read `biomeAt(z)` instead of the tables directly.
  */
 
 import * as THREE from 'three';
 
 /** Hex is authoring-friendly; convert with new THREE.Color(...) at use site. */
 export const PALETTE = {
-  // --- Sky: the amber-to-turquoise gradient the box art is built on ---
-  skyZenith: 0x2c6d8f,
-  skyHorizon: 0xdca66c,
-  skyMid: 0x7d9a8d,
+  // --- Sky: late-afternoon blue over a peach horizon ---
+  skyZenith: 0x2f7fb8,
+  skyHorizon: 0xf3c79a,
+  skyMid: 0x86b9cc,
+  cloud: 0xfff1de,
 
-  // --- Sun: low and raking, never overhead. Long shadows are the point. ---
-  sunColor: 0xffd6a0,
-  sunIntensity: 3.4,
-  /** Normalised direction TO the sun. Low elevation, strongly side-on. */
-  sunDirection: [-0.62, 0.28, 0.73],
+  // --- Sun: from the side and a little ahead. High enough that both banks
+  // are readable, low enough that the strata throw shadows. ---
+  sunColor: 0xffe0b0,
+  sunIntensity: 3.3,
+  /** Normalised direction TO the sun. */
+  sunDirection: [-0.72, 0.42, 0.34],
 
   // --- Ambient: sky bounce above, warm ground bounce below ---
-  ambientSky: 0x5f8fa8,
-  ambientGround: 0x4a3527,
-  ambientIntensity: 0.46,
+  ambientSky: 0x86b4cc,
+  ambientGround: 0x6b4a34,
+  ambientIntensity: 0.72,
 
-  // --- Water: near-mirror, its colour comes mostly from the sky it reflects ---
-  waterDeep: 0x0e2733,
-  waterShallow: 0x1f5566,
+  // --- Water ---
+  waterDeep: 0x0c3a46,
+  waterShallow: 0x2a8a8a,
   waterFoam: 0xe6efe9,
   waterSpecular: 0xfff0d2,
 
-  // --- Terrain: warm sunlit rock, cool shadowed rock, dark cliff faces ---
-  rockLit: 0xbb8a60,
-  rockShadow: 0x54413c,
-  rockCliff: 0x3b2f2c,
-  rockHigh: 0xe0b98a,
-  sand: 0xccb292,
+  // --- Land: red sandstone in bands, green on anything flat enough to grow ---
+  rockLit: 0xc8693c,
+  rockShadow: 0x7a4236,
+  rockCliff: 0x7c3222,
+  rockHigh: 0xe8b27c,
+  sand: 0xe6c793,
+  grass: 0x7f9440,
 
-  // --- Entities ---
-  planeBody: 0xdde3e6,
-  planeAccent: 0xc9412e,
-  hostileBody: 0x6b6f6a,
-  hostileAccent: 0x8c3a2a,
-  fuelBody: 0x3f7a52,
-  // The depot wears the original's livery: red and white tanks, blue letters.
-  // Red elsewhere in this palette means danger, so the depot never uses it
-  // alone — always striped against white and under a letter.
-  fuelRed: 0xc23a2c,
-  fuelWhite: 0xe9e5d9,
-  fuelLetter: 0x263a94,
-  bridgeBody: 0x4a4340,
+  // --- The Martim ---
+  planeBody: 0xd9ccb2,
+  planeWing: 0x14b8b0,
+  planeAccent: 0xf08a2c,
+  planeBeak: 0x23272c,
+
+  // --- The machines: one hue per species ---
+  foeCaiman: 0xe8502c,
+  foeDragonfly: 0xb44ad6,
+  foeWasp: 0xffc21a,
+  foePuffer: 0xff6f9a,
+  foeCrab: 0xd2263c,
+  foeBone: 0xf0e2c4,
+  foeDark: 0x33303a,
+  foeEye: 0xffe45c,
+  hostileBody: 0x6d6470,
+
+  // --- Water lilies: nectar. The gold is for the flower's heart only. ---
+  lilyPad: 0x3fae4e,
+  lilyRim: 0xa8dc5a,
+  lilyPetal: 0xffd9e8,
+  lilyHeart: 0xffc84a,
+
+  // --- Floodgates ---
+  gateSteel: 0x6f94a4,
+  gateRib: 0x2c3a44,
+  gateMark: 0xffb52e,
+  gateStone: 0x8d8478,
+
+  // --- Scenery ---
+  trunk: 0x6a4a34,
+  trunkPale: 0xb9a083,
+  leafDry: 0x9aa03c,
+  leafWarm: 0xd9a22e,
+  leafDeep: 0x1f6b3a,
+  leafMid: 0x3a9447,
+  leafLight: 0x86bf4a,
+  leafPalm: 0x4f9a4a,
+  blossom: 0xd46ad0,
+  mound: 0xb4603a,
+  houseWall: 0xf2e3c2,
+  houseWallB: 0x4fa6b8,
+  houseWallC: 0xe98a5a,
+  houseRoof: 0xa8452e,
+  plank: 0x7a5a40,
+  ruin: 0x8b7f92,
+  ruinDark: 0x574d66,
+  ruinMoss: 0x5a8a5a,
+  window: 0xffb85a,
 
   // --- Effects: the only place fully saturated emissive is allowed ---
-  tracer: 0xffd166,
+  tracer: 0xc8fff2,
   /** Incoming fire. The one hue reserved for "this will kill you". */
   hostileTracer: 0xff4a2e,
   muzzle: 0xfff2c4,
@@ -85,18 +115,20 @@ export const PALETTE = {
 
 /** Atmosphere. Coloured fog, not grey — distance should shift hue, not just fade. */
 export const ATMOSPHERE = {
-  fogColor: 0xab9a83,
-  fogNear: 320,
+  fogColor: 0xd9c3a6,
+  fogNear: 360,
   fogFar: 1180,
   /** Extra haze that accumulates toward the horizon, on top of linear fog. */
-  hazeStrength: 0.55,
+  hazeStrength: 0.42,
+  /** 0..1: how much of the flat ground is green, and how stepped the hills are. */
+  grassAmt: 0.62,
 };
 
 /** Renderer-level grade. Owned by main.js; nobody else sets these. */
 export const GRADE = {
   exposure: 1.15,
   /** Applied in post: 1.0 = untouched. */
-  saturation: 1.12,
+  saturation: 1.16,
   contrast: 1.06,
   vignette: 0.28,
 };
@@ -109,7 +141,7 @@ export const POST = {
   bloomStrength: 0.42,
   bloomRadius: 0.5,
   bloomThreshold: 0.82,
-  motionBlurStrength: 0.55,
+  motionBlurStrength: 0.26,
   dofFocusDistance: 90,
   dofBokehScale: 1.4,
   grain: 0.035,
@@ -125,24 +157,17 @@ export const SCALE = {
 };
 
 // =============================================================================
-// BIOMES — the same box art, painted three times along the river.
+// BIOMES — three places along one river, told apart in a glance.
 //
-// A run is a journey, so the palette travels with it. Each biome is a *partial*
-// override of PALETTE + ATMOSPHERE: everything it does not name is inherited
-// from the amber desert above, which is also biome 0 and the control — its
-// override is empty, so sectors 1–2 render exactly as they did before biomes
-// existed. Every hue a later biome uses is declared here and nowhere else; the
-// rule at the top of this file still holds, it just has three columns now.
+// Each biome is a *partial* override of PALETTE + ATMOSPHERE; what it does not
+// name it inherits from the tableland, whose own override is empty.
 //
-// The blend band BEGINS at the boundary bridge and runs BIOME_BLEND units into
-// the new sector, rather than straddling the bridge. Two reasons. The sector
-// table below says sectors 1–2 are amber, and the terrain is painted once per
-// streamed chunk and never repainted, so a band centred on the bridge would
-// paint the last half-band of sector 2 in the next biome. And the bridge is the
-// gate the player has to shoot down: the world changing on the far side of it
-// reads as cause and effect. The band is wide (five seconds of flight at cruise)
-// because adjacent chunks are painted at different times — the ramp has to be
-// shallow enough that a chunk edge never shows as a step in the paint.
+// The blend band BEGINS at the boundary gate and runs BIOME_BLEND units into
+// the new stretch, rather than straddling it: terrain is painted once per
+// streamed chunk and never repainted, so a band centred on the gate would paint
+// the far end of one place in the colours of the next. The band is wide because
+// adjacent chunks are painted at different times — the ramp has to be shallow
+// enough that a chunk edge never shows as a step in the paint.
 // =============================================================================
 
 /**
@@ -170,88 +195,92 @@ export const BIOME_FOLLOW = { rate: 2.0, teleport: 200 };
  */
 export const BIOMES = [
   {
-    name: 'amber',
+    // Red layered tableland, dry trees, stilt houses. Late afternoon.
+    name: 'chapada',
     startSector: 1,
     palette: {},
     atmosphere: {},
   },
   {
-    // Basalt gorge: dark volcanic rock, cooler shadows, the zenith pulled to
-    // teal, deeper greener water, cooler denser fog. The sun is the same sun;
-    // the contrast comes from a darker world under it and a weaker fill.
-    name: 'basalt',
+    // Deep forest: green to the waterline, black-tea water, wet blue air,
+    // waterfalls off the walls.
+    name: 'mata',
     startSector: 3,
     palette: {
-      skyZenith: 0x1d6f7a,
-      skyHorizon: 0xc9a06a,
-      skyMid: 0x5c8c85,
-      sunIntensity: 3.7,
-      ambientSky: 0x3f7c8c,
-      ambientGround: 0x2d2c30,
-      ambientIntensity: 0.4,
-      waterDeep: 0x07201f,
-      waterShallow: 0x17504b,
-      waterFoam: 0xdfe9e2,
-      rockLit: 0x6e6259,
-      rockShadow: 0x2b292d,
-      rockCliff: 0x1a181b,
-      rockHigh: 0x8d8478,
-      sand: 0x7f7466,
+      skyZenith: 0x3f8f9c,
+      skyHorizon: 0xdff0d2,
+      skyMid: 0x9fd0c0,
+      cloud: 0xf4fff4,
+      sunColor: 0xfff0c4,
+      sunIntensity: 3.1,
+      ambientSky: 0x8fcab8,
+      ambientGround: 0x3f5a34,
+      ambientIntensity: 0.8,
+      waterDeep: 0x10291f,
+      waterShallow: 0x3c7a4c,
+      waterFoam: 0xe4f2e4,
+      rockLit: 0x6f7a5e,
+      rockShadow: 0x3e4c44,
+      rockCliff: 0x46503f,
+      rockHigh: 0x8fa05c,
+      sand: 0xb59a68,
+      grass: 0x2f7f38,
     },
     atmosphere: {
-      fogColor: 0x76878a,
-      fogNear: 280,
-      fogFar: 1100,
-      hazeStrength: 0.52,
+      fogColor: 0xb4d6c4,
+      fogNear: 260,
+      fogFar: 1080,
+      hazeStrength: 0.5,
+      grassAmt: 1,
     },
   },
   {
-    // High cold: pale dust, snow-lit ridges, thinner colder air, a lower paler
-    // sun, steel-blue water. The ground bounce stays warm so the highlights
-    // still belong to the same world.
-    name: 'cold',
+    // The drowned city at dusk: violet rock, magenta horizon, lit windows on
+    // towers the reservoir swallowed.
+    name: 'cidade',
     startSector: 5,
     palette: {
-      skyZenith: 0x3d74a3,
-      skyHorizon: 0xe8cdae,
-      skyMid: 0x98adb6,
-      sunColor: 0xffe3bf,
-      sunIntensity: 3.0,
-      ambientSky: 0x8db3c8,
-      ambientGround: 0x6e5f52,
-      ambientIntensity: 0.54,
-      waterDeep: 0x152a3d,
-      waterShallow: 0x3d687e,
-      waterFoam: 0xf2f5f3,
-      waterSpecular: 0xfff8ea,
-      rockLit: 0xcdb59b,
-      rockShadow: 0x6e6a70,
-      rockCliff: 0x4b4549,
-      rockHigh: 0xf1ede6,
-      sand: 0xdad0bf,
+      skyZenith: 0x2b2a6a,
+      skyHorizon: 0xff9a7a,
+      skyMid: 0xa0589c,
+      cloud: 0xffb0a0,
+      sunColor: 0xffb48a,
+      sunIntensity: 2.7,
+      ambientSky: 0x8f86d0,
+      ambientGround: 0x6a4468,
+      ambientIntensity: 0.95,
+      waterDeep: 0x1a1a48,
+      waterShallow: 0x5a4a96,
+      waterFoam: 0xf0dcf0,
+      waterSpecular: 0xffc8a8,
+      rockLit: 0x9a7090,
+      rockShadow: 0x54456e,
+      rockCliff: 0x5e4a72,
+      rockHigh: 0xd49aa0,
+      sand: 0xc8a0a0,
+      grass: 0x5a7a6a,
     },
     atmosphere: {
-      fogColor: 0xbcc5c8,
-      // Thinner air is a clearer near field, not a further horizon: the terrain
-      // streams to a fixed distance, so fogFar stays where it hides that edge.
-      fogNear: 440,
-      fogFar: 1180,
+      fogColor: 0xd088a0,
+      fogNear: 340,
+      fogFar: 1120,
       hazeStrength: 0.42,
+      grassAmt: 0.5,
     },
   },
 ];
 
 /** The entries of a blended biome, by type. Everything else is fixed for the run. */
 export const BIOME_COLOR_KEYS = [
-  'skyZenith', 'skyHorizon', 'skyMid',
+  'skyZenith', 'skyHorizon', 'skyMid', 'cloud',
   'sunColor',
   'ambientSky', 'ambientGround',
   'waterDeep', 'waterShallow', 'waterFoam', 'waterSpecular',
-  'rockLit', 'rockShadow', 'rockCliff', 'rockHigh', 'sand',
+  'rockLit', 'rockShadow', 'rockCliff', 'rockHigh', 'sand', 'grass',
   'fogColor',
 ];
 export const BIOME_SCALAR_KEYS = [
-  'sunIntensity', 'ambientIntensity', 'fogNear', 'fogFar', 'hazeStrength',
+  'sunIntensity', 'ambientIntensity', 'fogNear', 'fogFar', 'hazeStrength', 'grassAmt',
 ];
 
 function resolveBiome(biome) {
@@ -287,8 +316,7 @@ const BLENDED = resolveBiome(BIOMES[0]);
  * entries it carries `from`, `to` (indices into BIOMES) and `t` (0 = all
  * `from`, 1 = all `to`; pure biomes report from === to and t = 1).
  *
- * Inside a pure biome the entries are copied, not interpolated, so biome 0
- * comes back bit-for-bit as PALETTE and ATMOSPHERE.
+ * Inside a pure biome the entries are copied, not interpolated.
  */
 export function biomeAt(z) {
   let i = RESOLVED.length - 1;
