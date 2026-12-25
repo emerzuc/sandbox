@@ -53,6 +53,7 @@ export class Autopilot {
     this._lat = 0;
     this.lane = -1; // -1 = uncommitted
     this._threat = new Float64Array(32);
+    this._open = new Uint8Array(32);
   }
 
   update() {
@@ -114,13 +115,25 @@ export class Autopilot {
     // full strength regardless — which used to fling the plane into the far bank.
     let bias = 0;
     for (const e of this.game.ents) {
-      if (e.kind === 'fuel' || e.kind === 'bridge') continue;
+      if (e.kind === 'fuel' || e.kind === 'bridge' || e.kind === 'airship') continue;
       const dz = e.pos.z - p.pos.z;
       if (dz < 4 || dz > AVOID_RANGE) continue;
       const dx = e.pos.x - target;
       const need = e.r + PLAYER_R + 4;
       if (Math.abs(dx) >= need) continue;
       bias -= Math.sign(dx || 1) * (need - Math.abs(dx)) * (1 - dz / AVOID_RANGE) * 1.6;
+    }
+
+    // Lightning: a circle on the water is a place not to be when it lands.
+    // Two are often pending at once, so they go into the same search the shells
+    // use below — summed pushes cancel out between them.
+    let n = 0;
+    for (const s of this.game.strikes) {
+      if (s.z > p.pos.z - 16 && n < this._threat.length) {
+        // A circle can be crossed until its bolt is due; a shell's line cannot.
+        this._open[n] = s.t > 0.4 ? 1 : 0;
+        this._threat[n++] = s.x;
+      }
     }
 
     // Incoming fire. Project each hostile shot to where it will be when the
@@ -135,7 +148,6 @@ export class Autopilot {
     // middle one. So instead of pushing, *search*: try a handful of lateral
     // positions and take the one that keeps the most distance from every shell
     // that will meet us, with a slight preference for staying put.
-    let n = 0;
     for (const s of this.game.shots) {
       const dz = s.pos.z - p.pos.z;
       if (dz < -40 || dz > 200) continue;
@@ -147,7 +159,10 @@ export class Autopilot {
       if (Math.abs(closing) < 4) continue;
       const t = dz / closing;
       if (t < 0 || t > 2.5) continue;
-      if (n < this._threat.length) this._threat[n++] = s.pos.x + s.vel.x * t;
+      if (n < this._threat.length) {
+        this._open[n] = 0;
+        this._threat[n++] = s.pos.x + s.vel.x * t;
+      }
     }
     if (n > 0) {
       // Candidates are steps from where the plane *is*, not from where it
@@ -166,7 +181,7 @@ export class Autopilot {
         let gap = Infinity;
         for (let i = 0; i < n; i++) {
           const th = this._threat[i];
-          const crosses = (th - p.pos.x) * (th - cand) < 0;
+          const crosses = !this._open[i] && (th - p.pos.x) * (th - cand) < 0;
           gap = Math.min(gap, crosses ? 0 : Math.abs(th - cand));
         }
         // Clear of every shell first; then, among the clear ones, nearest to

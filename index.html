@@ -102,6 +102,19 @@
   .bar.leak > i { animation: leak .32s steps(2, end) infinite; }
   @keyframes leak { 50% { opacity: .35; } }
 
+  #flash { position: absolute; inset: 0; opacity: 0; background: #dcecff; }
+  #boss { position: absolute; top: 58px; left: 50%; width: min(360px, 60vw); transform: translateX(-50%); text-align: center; opacity: 0; transition: opacity .25s; }
+  #boss .label { opacity: 1; font-size: 12px; margin-bottom: 4px; }
+  #boss .bar { width: 100%; }
+  #bossBar > i { background: #ff5a3c; transition: none; }
+  #combo { position: absolute; left: 18px; top: 122px; opacity: 0; transition: opacity .15s; }
+  #comboX { font-size: 34px; font-weight: 900; line-height: 1; color: #ffc84a; }
+  #combo .bar { width: 78px; height: 6px; margin-top: 4px; }
+  #comboBar > i { transition: none; }
+  #feed { position: absolute; left: 18px; top: 186px; display: grid; gap: 2px; font-size: 15px; font-weight: 800; }
+  .note.combo { color: #ffc84a; }
+  .note.hint { color: #dcecff; }
+
   #banner {
     position: absolute; left: 0; right: 0; top: 24%; text-align: center;
     font-size: 32px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; opacity: 0;
@@ -117,6 +130,7 @@
 </style>
 
 <div id="hud">
+  <div id="flash"></div>
   <div id="pulse"></div>
   <div id="edgeL"></div>
   <div id="edgeR"></div>
@@ -131,6 +145,10 @@
     <div class="label">Aviões</div>
     <div class="value" id="lives">3</div>
   </div>
+
+  <div id="boss"><div class="label" id="bossName"></div><div class="bar" id="bossBar"><i></i></div></div>
+  <div id="combo"><span id="comboX">x1</span><div class="bar" id="comboBar"><i></i></div></div>
+  <div id="feed" aria-live="off"></div>
 
   <div id="crosshair"></div>
   <div id="banner"></div>

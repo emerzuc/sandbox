@@ -3,6 +3,7 @@ import { Game, FUEL_MAX } from '../src/game/game.js';
 import { spawnChunk, stepEntity, makeEntity, SPEC, RUNWAY, BRIDGE_SPACING, FUEL_HALF_LEN, FUEL_HALF_W } from '../src/game/entities.js';
 import { pickChannelX, doubleChannel } from '../src/world/river.js';
 import { mulberry32 } from '../src/core/rng.js';
+import { STRIKE_WARN } from '../src/game/climax.js';
 import { Autopilot } from '../src/core/autopilot.js';
 import { shoreSDF, riverCenterX, riverHalfWidth, islandAt } from '../src/world/river.js';
 import { CHUNK_LEN } from '../src/world/terrain.js';
@@ -28,7 +29,7 @@ const input = (o = {}) => ({
 
 // ------------------------------------------------------------------- world
 const world = { bridgesDown: new Set(), clearUntil: RUNWAY, ents: [], add(e) { this.ents.push(e); } };
-const LAST_CHUNK = Math.ceil(6500 / CHUNK_LEN);
+const LAST_CHUNK = Math.ceil(8000 / CHUNK_LEN);
 for (let ci = -1; ci <= LAST_CHUNK; ci++) spawnChunk(world, ci);
 const hostiles = world.ents.filter((e) => HOSTILE.has(e.kind));
 const sectorOf = (e) => Math.floor(e.pos.z / BRIDGE_SPACING) + 1;
@@ -43,7 +44,7 @@ check('nothing shoots back before sector 3',
   hostiles.filter((e) => sectorOf(e) <= 2).every((e) => e.kind !== 'tank' && !(e.kind === 'heli' && e.burstInterval > 0)));
 
 const perSector = [1, 2, 3, 4, 5, 6].map((s) => hostiles.filter((e) => sectorOf(e) === s).length);
-check('the curve climbs, and starts gently', perSector[0] <= 5 && perSector[5] > perSector[0] * 3 && perSector[5] <= 24,
+check('the curve climbs, starts gently, and leaves boss stretches to the boss', perSector[0] <= 5 && perSector[4] > perSector[0] * 3 && perSector[4] <= 24 && perSector[2] === 0 && perSector[5] === 0,
   `hostiles per sector: ${perSector.join(' ')}`);
 
 const tanks = hostiles.filter((e) => e.kind === 'tank');
@@ -83,7 +84,7 @@ check('no battery stands beside an island', tanks.every((e) =>
   };
   const sample = (sector, aimed) => world.ents.find((e) => e.kind === 'heli' && sectorOf(e) === sector && e.aimed === aimed && e.burstInterval > 0);
   const hEarly = sample(3, 0) || sample(4, 0);
-  const hLate = sample(5, 1) || sample(6, 1);
+  const hLate = sample(5, 1) || sample(7, 1) || sample(8, 1);
   const a = meet(hEarly, 18); const b = meet(hLate, 18);
   const gap = (l) => Math.min(Infinity, ...l.slice(1).map((q, i) => q.t - l[i].t));
   check('an early helicopter fires single shots, straight down its own line', a.length >= 1 && a.every((q) => q.vx === 0) && gap(a) >= 1.2,
@@ -143,8 +144,8 @@ check('start and every checkpoint open on clear centreline water', landings.ever
 // --- double channels: long, straight, parallel -----------------------
 const stretches = [];
 for (let k = 0; k < 12; k++) { const d = doubleChannel(k); if (d) stretches.push({ k, ...d }); }
-check('even sectors have one long double channel, odd sectors are open river',
-  stretches.map((d) => d.k + 1).join(' ') === '2 4 6 8 10 12' && stretches.every((d) => d.to - d.from >= 500),
+check('even sectors have one long double channel, odd ones and climaxes are open river',
+  stretches.map((d) => d.k + 1).join(' ') === '2 4 8 10' && stretches.every((d) => d.to - d.from >= 500),
   `sectors ${stretches.map((d) => d.k + 1).join(' ')}; ${stretches[0].to - stretches[0].from} units each`);
 
 const arms = (z) => {
@@ -337,7 +338,7 @@ check('a swing-and-fire destroys a shore battery from a usable window', Math.min
     // Whoever is nearest the muzzle fired it.
     let who = null; let best = Infinity;
     for (const e of g.ents) {
-      if (e.kind !== 'heli' && e.kind !== 'tank') continue;
+      if (e.kind !== 'heli' && e.kind !== 'tank' && !e.hpMax) continue;
       const d = Math.hypot(e.pos.x - x, e.pos.z - z);
       if (d < best) { best = d; who = e; }
     }
@@ -345,7 +346,7 @@ check('a swing-and-fire destroys a shore battery from a usable window', Math.min
       toPlayerX: pl.pos.x - x, playerVx: pl.vx });
     fire(x, y, z, vx, vy, vz);
   };
-  for (let i = 0; i < 120 * 110 && g.player.pos.z < 7000; i++) { pilot.update(); g.step(DT, pilot); }
+  for (let i = 0; i < 120 * 140 && g.player.pos.z < 7900; i++) { pilot.update(); g.step(DT, pilot); }
 
   const heli = shotsLog.filter((q) => q.kind === 'heli');
   const tank = shotsLog.filter((q) => q.kind === 'tank');
@@ -374,6 +375,104 @@ check('a swing-and-fire destroys a shore battery from a usable window', Math.min
   check('from sector 5 they aim at where the plane is, not where it is going', late.length >= 2 && Math.max(...aimErr) < 0.03,
     `${late.length} shots, worst aim error ${Math.max(0, ...aimErr).toFixed(3)}`);
   check('nothing shoots back before sector 3, in flight either', shotsLog.every((q) => q.sector >= 3));
+}
+
+// --- climaxes, formations and the chain -------------------------------------
+{
+  // Fly a stretch with a pilot that aims at the boss, and one that ignores it.
+  const fight = (sector, shoot) => {
+    const g = new Game(new THREE.Scene(), null, { lives: 999 });
+    const z = (sector - 1) * BRIDGE_SPACING + 45;
+    for (let k = 1; k < sector; k++) g.bridgesDown.add(k);
+    g.clearEntities(); g.checkpointZ = z; g.nextChunk = Math.floor(z / CHUNK_LEN) - 1;
+    g.player.reset(riverCenterX(z), z); g.spawnAhead();
+    const log = []; const fire = g.hostileFire.bind(g);
+    g.hostileFire = (x, y, zz, vx, vy, vz) => { log.push({ t: g.time, ahead: zz - g.player.pos.z, vx, vz }); fire(x, y, zz, vx, vy, vz); };
+    let mines = 0; const add = g.add.bind(g);
+    g.add = (e) => { if (e.kind === 'mine') mines++; add(e); };
+    let min = Infinity; let met = null; let near = Infinity;
+    const pilot = new Autopilot(g);
+    for (let i = 0; i < 120 * 40 && g.player.pos.z < sector * BRIDGE_SPACING + 30; i++) {
+      pilot.update();
+      const b = g.boss;
+      const inp = input({ lateral: pilot.lateral, firing: true, throttle: shoot ? -1 : 0 });
+      if (b) {
+        met = b; min = Math.min(min, b.hp); near = Math.min(near, b.zEnd - b.pos.z);
+        const err = b.pos.x - g.player.pos.x;
+        if (shoot) inp.lateral = -Math.max(-1, Math.min(1, err / 6)); else inp.firing = g.player.pos.z > b.zEnd;
+      }
+      g.step(DT, inp);
+    }
+    return { g, log, mines, min, met, near, past: g.player.pos.z > sector * BRIDGE_SPACING };
+  };
+  for (const [sector, kind] of [[3, 'monitor'], [6, 'airship']]) {
+    const w = fight(sector, true);
+    check(`sector ${sector}: a player who aims at the ${kind} beats it in one pass`, w.met?.kind === kind && w.g.climaxDone.has(sector - 1),
+      `${w.met?.hpMax} hits, finished with ${w.g.deaths.length} deaths`);
+    const i = fight(sector, false);
+    check(`sector ${sector}: one who ignores it can still get past`, i.past && i.near >= 0, `${i.g.deaths.length} deaths: ${i.g.deaths.map((d) => d.cause).join(' ') || '-'}`);
+    const all = [...w.log, ...i.log];
+    const gaps = i.log.slice(1).map((q, k) => q.t - i.log[k].t);
+    check(`sector ${sector}: it fires one shot at a time, from well ahead`, all.length >= 3 && all.every((q) => q.ahead >= 115 && q.vz < 0) && Math.min(...gaps) >= 0.8,
+      `${all.length} shots, nearest ${Math.min(...all.map((q) => q.ahead)).toFixed(0)}, shortest gap ${Math.min(...gaps).toFixed(2)} s`);
+    if (kind === 'monitor') check('sector 3: and straight ahead only', all.every((q) => Math.abs(q.vx) < 1e-6));
+    else check('sector 6: the airship lays mines', i.mines >= 3, `${i.mines}`);
+  }
+
+  const s = fight(9, false);
+  check('sector 9: the storm is flyable, and surviving it pays', s.past && s.g.climaxDone.has(8) && s.g.deaths.filter((d) => d.cause === 'lightning').length <= 1,
+    `${s.g.deaths.length} deaths: ${s.g.deaths.map((d) => `${d.cause}@${d.z}`).join(' ') || '-'}; at z=${s.g.player.pos.z.toFixed(0)}, ${s.g.state}, done ${[...s.g.climaxDone]}`);
+  check('a bolt gives more than a second of warning', STRIKE_WARN > 1);
+
+  // Formations, over sectors 7 to 14.
+  const far = { bridgesDown: new Set(), clearUntil: 0, ents: [], add(e) { this.ents.push(e); } };
+  for (let ci = Math.ceil(6000 / CHUNK_LEN); ci * CHUNK_LEN < 20000; ci++) spawnChunk(far, ci);
+  const drones = far.ents.filter((e) => e.kind === 'drone'); const mines = far.ents.filter((e) => e.kind === 'mine');
+  check('drones come in threes', drones.length >= 9 && drones.length % 3 === 0, `${drones.length / 3} flights`);
+  const rows = Map.groupBy(mines, (m) => Math.round(m.pos.z / 12));
+  let worst = Infinity;
+  for (const row of new Set(mines.map((m) => Math.floor(m.pos.z / CHUNK_LEN)))) {
+    const ms = mines.filter((m) => Math.floor(m.pos.z / CHUNK_LEN) === row).map((m) => m.pos.x).sort((a, b) => a - b);
+    const z = mines.find((m) => Math.floor(m.pos.z / CHUNK_LEN) === row).pos.z;
+    const edges = [riverCenterX(z) - riverHalfWidth(z), ...ms, riverCenterX(z) + riverHalfWidth(z)];
+    worst = Math.min(worst, Math.max(...edges.slice(1).map((x, k) => x - edges[k])));
+  }
+  check('every mine barrier leaves a gap a plane fits through', rows.size >= 3 && worst >= 22, `${mines.length} mines, tightest opening ${worst.toFixed(0)}`);
+
+  // The chain.
+  game.reset(); freeze();
+  const kill = () => { const e = makeEntity('ship', game.player.pos.x, 0, game.player.pos.z + 300); game.add(e); const before = game.score; game.destroy(e, game.ents.indexOf(e)); return game.score - before; };
+  const pays = [kill(), kill(), kill(), kill()];
+  check('the third in a row starts paying double', pays.join(' ') === '30 30 60 60', pays.join(' '));
+  run(5.2, input());
+  check('five quiet seconds end the chain', game.chain === 0 && kill() === 30);
+  run(2.5, input({ throttle: 1 }));
+  game.chain = 0;
+  check('a kill at full speed pays half as much again', kill() === 45);
+}
+
+// --- the long flight --------------------------------------------------------
+// Sixteen stretches, past where the difficulty table ends and well into the
+// second lap. A spot that kills the pilot three times is a spot nobody passes.
+{
+  const g = new Game(new THREE.Scene(), null, { lives: 999 });
+  const pilot = new Autopilot(g);
+  let last = -9; let together = 0;
+  const fire = g.hostileFire.bind(g);
+  g.hostileFire = (x, y, z, vx, vy, vz) => {
+    if (g.ents.some((e) => e.kind === 'heli' && Math.abs(e.pos.x - x) < 1 && Math.abs(e.pos.z - z) < 6)) {
+      if (g.time - last < 0.9) together++;
+      last = g.time;
+    }
+    fire(x, y, z, vx, vy, vz);
+  };
+  for (let i = 0; i < 120 * 300 && g.player.pos.z < 16100; i++) { pilot.update(); g.step(DT, pilot); }
+  const spots = new Map();
+  for (const d of g.deaths) { const k = `${d.cause}@${Math.round(d.z / 40) * 40}`; spots.set(k, (spots.get(k) || 0) + 1); }
+  const worst = [...spots].sort((a, b) => b[1] - a[1])[0];
+  check('sixteen stretches, and no spot kills three times', g.player.pos.z >= 16100 && (!worst || worst[1] < 3),
+    `${g.deaths.length} deaths in ${g.time.toFixed(0)} s, score ${g.score}: ${[...spots].map(([k, n]) => k + (n > 1 ? ` x${n}` : '')).join(', ')}`);
+  check('helicopters never fire together', together === 0);
 }
 
 const failed = results.filter((r) => !r).length;

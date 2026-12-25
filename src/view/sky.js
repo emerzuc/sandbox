@@ -20,6 +20,7 @@ export class Sky {
       uHorizon: { value: new THREE.Color() },
       uFog: { value: new THREE.Color() },
       uCloud: { value: new THREE.Color() },
+      uStars: { value: 0 },
       uSunColor: { value: new THREE.Color() },
       uSunDir: { value: sun },
     };
@@ -48,6 +49,7 @@ export class Sky {
         uniform vec3 uFog;
         uniform vec3 uSunColor;
         uniform vec3 uCloud;
+        uniform float uStars;
         uniform vec3 uSunDir;
         varying vec3 vDir;
 
@@ -66,6 +68,15 @@ export class Sky {
           // camera sees is the band just above the ridge line.
           vec3 sky = mix(uHorizon, uMid, smoothstep(0.0, 0.22, y));
           sky = mix(sky, uZenith, smoothstep(0.18, 0.75, y));
+
+          // Stars: one per cell of a grid on the dome, most cells empty.
+          if (uStars > 0.01) {
+            vec2 g = vec2(atan(d.x, d.z) * 46.0, y * 70.0);
+            vec2 id = floor(g);
+            vec2 q = fract(g) - 0.5 - (vec2(h21(id + 3.1), h21(id + 7.7)) - 0.5) * 0.6;
+            float on = step(0.86, h21(id));
+            sky += vec3(0.9, 0.95, 1.0) * on * smoothstep(0.16, 0.02, length(q)) * smoothstep(0.05, 0.3, y) * uStars * 0.9;
+          }
 
           // Clouds: noise stretched flat, on a plane overhead, so they run in
           // long bars toward the horizon.
@@ -104,6 +115,7 @@ export class Sky {
     this.uniforms.uHorizon.value.copy(b.skyHorizon);
     this.uniforms.uFog.value.copy(b.fogColor);
     this.uniforms.uCloud.value.copy(b.cloud);
+    this.uniforms.uStars.value = b.stars;
     this.uniforms.uSunColor.value.copy(b.sunColor);
   }
 }

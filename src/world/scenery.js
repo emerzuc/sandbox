@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { PALETTE, BIOME_BLEND, SECTOR_LENGTH, BIOMES } from '../art/direction.js';
+import { PALETTE, BIOMES, placeAt } from '../art/direction.js';
 import { loft, sec, slab, upright, box, tube, OCT, HEX } from '../view/shapes.js';
 import { guardFlatNormals } from '../view/shaderGuards.js';
 import { injectHaze } from './terrainMaterial.js';
 import { mulberry32 } from '../core/rng.js';
-import { clamp01, smoothstep } from '../core/math.js';
+import { clamp01 } from '../core/math.js';
 import { CHUNK_LEN } from './terrain.js';
 import { WORLD_SEED, WORLD_HALF_W, shoreSDF, terrainHeight, riverCenterX, riverHalfWidth, islandAt } from './river.js';
 
@@ -149,6 +149,34 @@ function arch() {
   ]);
 }
 
+/** Highland pine: bare trunk, branches turned up into a candelabrum. */
+function pine() {
+  const o = { base: 0, top: 13 };
+  const parts = [paint(stand(HEX, [sec(0, 0.55), sec(7, 0.38), sec(11.5, 0.24)]), P.trunk, o)];
+  for (const [y, r, h, c] of [[8.6, 4.4, 1.5, P.pine], [10.4, 3.5, 1.3, P.pine], [12.0, 2.2, 1.0, P.pineTop]]) {
+    parts.push(paint(stand(OCT, [sec(0, 0.3), sec(h, r), sec(h + 0.5, r * 0.8), sec(h + 0.7, 0.2)]).translate(0, y - h, 0), c, o));
+  }
+  return mergeGeometries(parts);
+}
+
+/** Lamp on a pole, for the night stretch. */
+function lantern() {
+  return mergeGeometries([
+    paint(tube(0.14, 0.2, 5, 6).translate(0, 2.5, 0), P.plank, { base: 0, top: 5 }),
+    paint(box(0.9, 1.1, 0.9).translate(0, 5.4, 0), P.window, { glow: 1.8, dark: 1 }),
+    paint(stand(HEX, [sec(0, 0.9), sec(0.6, 0.1)]).translate(0, 6.0, 0), P.houseRoof, { dark: 1 }),
+  ]);
+}
+
+/** Wooden riverboat left on the sand, ribs showing. */
+function wreck() {
+  const o = { base: -1, top: 4, dark: 0.55 };
+  const HULL = [[-1, 1], [-0.7, -0.7], [0, -1], [0.7, -0.7], [1, 1], [0.8, 1], [0, -0.7], [-0.8, 1]];
+  const parts = [paint(loft(HULL, [sec(-6, 0.8, 1.2, 0.8), sec(-2, 2.4, 1.8, 0.4), sec(2, 2.4, 1.8, 0.4), sec(6.5, 0.2, 1.4, 1.4)]), P.hullWood, o)];
+  for (let i = 0; i < 4; i++) for (const sx of [-1, 1]) parts.push(paint(box(0.3, 2.6, 0.35).rotateZ(-sx * 0.25).translate(sx * 2.3, 2.4, -3 + i * 1.7), P.trunkPale, o));
+  return mergeGeometries(parts).rotateZ(0.32);
+}
+
 /**
  * The kinds. `sway` is how far the wind moves the top; `cap` bounds the
  * instance buffer. Per biome, `mix` says what grows and how thickly.
@@ -168,6 +196,9 @@ const KINDS = {
   towerA: { geo: () => tower(11, 11, 34), cap: 80, sway: 0 },
   towerB: { geo: () => tower(23, 9, 22), cap: 100, sway: 0 },
   arch: { geo: arch, cap: 60, sway: 0 },
+  pine: { geo: pine, cap: 420, sway: 0.5 },
+  lantern: { geo: lantern, cap: 160, sway: 0 },
+  wreck: { geo: wreck, cap: 60, sway: 0 },
 };
 
 /** [kind, how many tries per chunk, min shore distance, max, scale lo, hi] */
@@ -184,22 +215,24 @@ const PLANTING = {
     ['towerA', 5, 24, 90, 0.8, 1.3], ['towerB', 7, 15, 80, 0.8, 1.3], ['arch', 3, 11, 40, 0.8, 1.2],
     ['bush', 22, 4.5, 50, 0.7, 1.5], ['giant', 9, 16, 80, 0.6, 1.0], ['bloom', 8, 5, 40, 0.8, 1.5],
   ],
+  dunas: [
+    ['palm', 15, 8, 60, 0.8, 1.4], ['scrub', 14, 5, 70, 0.5, 1.1], ['wreck', 8, 11, 60, 0.9, 1.5],
+  ],
+  serra: [
+    ['pine', 36, 13, 100, 0.8, 1.5], ['bush', 20, 4.5, 50, 0.6, 1.4], ['lantern', 11, 6, 14, 0.9, 1.2],
+  ],
 };
 // A village every so often on the tableland, so the river is somewhere people live.
 const VILLAGE_CHANCE = 0.34;
+const VILLAGES = new Set(['chapada', 'dunas', 'serra']);
 // On the strip of land in a double channel only low things grow: a crown there
 // would hide the other arm.
 const LOW = new Set(['bush', 'scrub', 'bloom', 'mound']);
 
 function biomeNameAt(z, roll) {
-  let i = BIOMES.length - 1;
-  while (i > 0 && z < (BIOMES[i].startSector - 1) * SECTOR_LENGTH) i--;
-  if (i > 0) {
-    // Inside the blend band the two plantings interleave, plant by plant.
-    const u = (z - (BIOMES[i].startSector - 1) * SECTOR_LENGTH) / BIOME_BLEND;
-    if (u < 1 && roll > smoothstep(clamp01(u))) i--;
-  }
-  return BIOMES[i].name;
+  const { i, prev, t } = placeAt(z);
+  // Inside the blend band the two plantings interleave, plant by plant.
+  return BIOMES[t < 1 && roll > t ? prev : i].name;
 }
 
 /** Everything standing in chunk ci: [{ kind, x, y, z, yaw, s, tint }]. Pure. */
@@ -230,7 +263,7 @@ export function plantChunk(ci) {
         const y = terrainHeight(x, z);
         // Not on a cliff face.
         const g = Math.abs(terrainHeight(x + 2, z) - y) + Math.abs(terrainHeight(x, z + 2) - y);
-        if (g > (LOW.has(kind) ? 4.5 : 3)) continue;
+        if (g > (LOW.has(kind) ? 4.5 : kind === 'wreck' ? 0.9 : 3)) continue;
         out.push({ kind, x, y: y - 0.3, z, yaw, s, tint });
       }
     }
@@ -242,7 +275,7 @@ export function plantChunk(ci) {
     for (let i = 0; i < 5; i++) {
       const z = at + (i - 2) * 11 + rnd() * 3;
       const k = 13 + rnd() * 10;
-      if (biomeNameAt(z, 0.5) !== 'chapada') continue;
+      if (!VILLAGES.has(biomeNameAt(z, 0.5))) continue;
       const x = riverCenterX(z) + side * (riverHalfWidth(z) + k);
       if (shoreSDF(x, z) < 12) continue;
       // Porch (+Z in the model) turned to the river.

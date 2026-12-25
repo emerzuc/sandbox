@@ -19,4 +19,6 @@ export const BIOME_LABEL = {
   chapada: 'Chapada',
   mata: 'Mata Funda',
   cidade: 'Cidade Afogada',
+  dunas: 'Dunas Brancas',
+  serra: 'Serra da Lua',
 };

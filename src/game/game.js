@@ -11,6 +11,8 @@ import { BULLET_GEO, MAT, makePlane } from '../view/shapes.js';
 import { FX } from '../view/fx.js';
 import { clamp, clamp01, damp, lerp } from '../core/math.js';
 import { PALETTE, biomeAt } from '../art/direction.js';
+import { stepStorm } from './climax.js';
+import { mulberry32 } from '../core/rng.js';
 import { WATER_Y } from '../world/river.js';
 
 const SPAWN_AHEAD = 1020;
@@ -119,6 +121,26 @@ const SPARK_INTERVAL = 0.045;
 const HULL_MARGIN = -1.2;
 const SHORE_WARN_RANGE = 8;
 
+/**
+ * Risk that pays. Destroying things in a row, or letting them pass close by,
+ * builds a chain; every CHAIN_STEP links raise the multiplier, and a few quiet
+ * seconds or a lost plane drop it. Flying fast multiplies kills on top, and a
+ * stretch flown faster than cruise pays at the gate. Speed used to cost fuel
+ * and buy nothing.
+ */
+const CHAIN_TIME = 5;
+const CHAIN_STEP = 3;
+export const CHAIN_MAX = 5;
+const FAST_AT = 0.8;
+const FAST_MULT = 1.5;
+const NEAR_MISS = 4.5; // clearance, in units, under which a pass is a close one
+const NEAR_SCORE = 50;
+const NEAR_SHOT_SCORE = 25;
+const PACE_FROM = 86; // average speed over a stretch at which the bonus starts
+const PACE_FULL = 126;
+const PACE_SCORE = 600;
+const BOSS_HIT_SCORE = 10;
+
 export class Game {
   constructor(scene, audio, { lives = 3 } = {}) {
     this.scene = scene;
@@ -139,6 +161,10 @@ export class Game {
     this._aim = new THREE.Vector3();
 
     this.bridgesDown = new Set();
+    this.climaxDone = new Set();
+    this.bossHp = new Map();
+    this.notes = [];
+    this.strikes = [];
     this.deaths = [];
     this._tip = new THREE.Vector3();
 
@@ -148,7 +174,22 @@ export class Game {
   reset() {
     this.clearEntities();
     this.bridgesDown.clear();
+    this.climaxDone.clear();
+    this.bossHp.clear();
     this.deaths = [];
+    this.notes.length = 0;
+    this.strikes.length = 0;
+    this.stormMix = 0;
+    this.flash = 0;
+    this.stormOn = -1;
+    this.heliTurn = 0;
+    this.strikeT = 0;
+    this.stormRnd = mulberry32(0x57082);
+    this.chain = 0;
+    this.chainT = 0;
+    this.paceT = 0;
+    this.paceZ = 0;
+    this.boss = null;
 
     this.score = 0;
     this.lives = this.startLives;
@@ -213,6 +254,8 @@ export class Game {
   clearEntities() {
     for (const e of this.ents) this.remove(e);
     this.ents.length = 0;
+    this.boss = null;
+    this.strikes.length = 0;
     for (const b of this.bullets) this.recycleBullet(b);
     this.bullets.length = 0;
     for (const s of this.shots) this.recycleShot(s);
@@ -285,6 +328,7 @@ export class Game {
     s.origin.copy(s.pos);
     s.vel.set(vx, vy, vz);
     s.life = HOSTILE_SHOT_LIFE;
+    s.passed = false;
     s.mesh.position.copy(s.pos);
     this._aim.copy(s.pos).add(s.vel);
     s.mesh.lookAt(this._aim);
@@ -360,6 +404,12 @@ export class Game {
     const p = this.player;
     p.step(dt, input);
 
+    // Progress is saved by flying through the gate, not by shooting it from
+    // half a stretch away: dying in between used to carry the plane forward,
+    // past whatever was left of the stretch.
+    const gate = Math.floor(p.pos.z / BRIDGE_SPACING) * BRIDGE_SPACING;
+    if (gate > this.checkpointZ) this.checkpointZ = gate + 45;
+
     const tapped = input.consumeFire();
     const hold = input.autoFire && this.depotDownTheBarrel();
     if (!hold && (input.firing || tapped) && p.fireCooldown <= 0) this.fire();
@@ -374,11 +424,17 @@ export class Game {
     this.fuel -= (FUEL_DRAIN_BASE + p.speed01 * FUEL_DRAIN_SPEED) * leak * dt;
     this.stepTension(dt, fuelBefore);
 
+    if (this.chainT > 0) {
+      this.chainT -= dt;
+      if (this.chainT <= 0) this.chain = 0;
+    }
+
     this.spawnAhead();
     this.stepBullets(dt);
     this.stepEnts(dt);
     this.stepShots(dt);
     this.collide(dt);
+    if (this.state === 'playing' && stepStorm(this, dt, this.stormRnd)) this.die('lightning');
 
     if (this.fuel <= 0) {
       this.fuel = 0;
@@ -456,6 +512,7 @@ export class Game {
       const e = this.ents[i];
       stepEntity(e, dt, this.player, this);
       if (e.pos.z < behind) {
+        if (e === this.boss) this.boss = null;
         this.remove(e);
         this.ents.splice(i, 1);
       }
@@ -473,7 +530,9 @@ export class Game {
       for (let ei = this.ents.length - 1; ei >= 0; ei--) {
         const e = this.ents[ei];
         if (!this.bulletHits(b, e)) continue;
-        if (e.kind === 'fuel') this.hitDepot(e, ei); else this.destroy(e, ei);
+        if (e.kind === 'fuel') this.hitDepot(e, ei);
+        else if (e.hpMax) this.hitBoss(e, ei, b);
+        else this.destroy(e, ei);
         this.recycleBullet(b);
         this.bullets.splice(bi, 1);
         break;
@@ -508,6 +567,10 @@ export class Game {
           at: [Math.round(p.pos.x), Math.round(p.pos.z)],
         });
         return;
+      }
+      if (!s.passed && dz >= 0) {
+        s.passed = true;
+        if (Math.hypot(dx, dy) < PLAYER_R + HOSTILE_SHOT_R + 2.5) this.award(NEAR_SHOT_SCORE, 'Por um triz');
       }
     }
 
@@ -569,8 +632,23 @@ export class Game {
       const dx = p.pos.x - e.pos.x;
       const dy = p.pos.y - e.pos.y;
       const dz = z - e.pos.z;
+      if (e.kind === 'airship') continue; // flown under
+      if (e.kind === 'monitor') {
+        const { halfW, halfL } = SPEC.monitor;
+        if (Math.abs(dx) < halfW + PLAYER_R - 0.6 && Math.abs(dz) < halfL + PLAYER_R) { this.die(e.kind); return; }
+        continue;
+      }
       const rr = (PLAYER_R + e.r) ** 2;
-      if (dx * dx + dy * dy + dz * dz > rr) continue;
+      if (dx * dx + dy * dy + dz * dz > rr) {
+        if (!e.passed && dz >= 0) {
+          e.passed = true;
+          if (Math.hypot(dx, dy) - PLAYER_R - e.r < NEAR_MISS) {
+            this.award(NEAR_SCORE, 'Por um triz');
+            this.audio?.event('nearmiss', { pan: clamp(-dx / 12, -1, 1) });
+          }
+        }
+        continue;
+      }
 
       this.die(e.kind);
       return;
@@ -638,14 +716,89 @@ export class Game {
         b.pos.y > 4 && b.pos.y < 11
       );
     }
+    if (e.hpMax) {
+      const { halfW, halfL } = SPEC[e.kind];
+      return e.active && Math.abs(b.pos.x - e.pos.x) < halfW + 0.7 && Math.abs(b.pos.z - e.pos.z) < halfL;
+    }
     const dx = b.pos.x - e.pos.x;
     const dy = b.pos.y - e.pos.y - (SPEC[e.kind].hitY || 0);
     const dz = b.pos.z - e.pos.z;
     return dx * dx + dy * dy + dz * dz < (e.r + 1.4) ** 2;
   }
 
+  // ------------------------------------------------------------------ scoring
+
+  get mult() {
+    return Math.min(CHAIN_MAX, 1 + Math.floor(this.chain / CHAIN_STEP));
+  }
+
+  /** 0..1 of the time left to add a link. */
+  get chain01() {
+    return clamp01(this.chainT / CHAIN_TIME);
+  }
+
+  get fast() {
+    return this.player.speed01 > FAST_AT;
+  }
+
+  /** A line for the HUD to show and forget. */
+  note(text, pts = 0, tone = '') {
+    if (this.notes.length < 8) this.notes.push({ text, pts, tone });
+  }
+
+  /** Score with the chain applied. `link` adds a link first; `label` shows it. */
+  award(base, label = '', { link = true, fast = false } = {}) {
+    if (link) {
+      const before = this.mult;
+      this.chain++;
+      this.chainT = CHAIN_TIME;
+      if (this.mult > before) this.note(`Combo x${this.mult}`, 0, 'combo');
+    }
+    const pts = Math.round((base * (link ? this.mult : 1) * (fast ? FAST_MULT : 1)) / 5) * 5;
+    this.score += pts;
+    if (label) this.note(label, pts);
+    return pts;
+  }
+
+  hitBoss(e, index, b) {
+    e.hp -= 1;
+    e.flashT = 0.2;
+    this.bossHp.set(e.sector, e.hp);
+    this.score += BOSS_HIT_SCORE;
+    this.fx.impact(b.pos);
+    if (e.hp > 0) {
+      // Losing a piece is an event of its own.
+      if (e.hp === Math.floor(e.hpMax * 0.66) || e.hp === Math.floor(e.hpMax * 0.33)) {
+        this.fx.explosion(b.pos, 1.3);
+        this.audio?.event('explosion', { pan: 0 });
+        this.kick(0.35, HITSTOP_KILL);
+      }
+      return;
+    }
+    this.climaxDone.add(e.sector);
+    for (const [dx, dz, s] of [[0, 0, 2.4], [-4, -9, 1.4], [4, 8, 1.4]]) {
+      this._tip.set(e.pos.x + dx, Math.max(4, e.pos.y - 3), e.pos.z + dz);
+      this.fx.explosion(this._tip, s);
+    }
+    this.audio?.event('bridge', { pan: 0 });
+    this.kick(0.9, HITSTOP_BRIDGE);
+    this.award(SPEC[e.kind].score, e.kind === 'monitor' ? 'Couraçado destruído' : 'Dirigível abatido');
+    // What it had in the water and in the air goes with it.
+    for (let i = this.ents.length - 1; i >= 0; i--) {
+      const m = this.ents[i];
+      if (m !== e && m.kind !== 'mine') continue;
+      if (m !== e) this.fx.impact(m.pos);
+      this.remove(m);
+      this.ents.splice(i, 1);
+    }
+    for (const s of this.shots) this.recycleShot(s);
+    this.shots.length = 0;
+    this.boss = null;
+  }
+
   destroy(e, index) {
-    this.score += SPEC[e.kind].score;
+    const fast = this.fast;
+    this.award(SPEC[e.kind].score, fast && e.kind !== 'bridge' ? 'Veloz' : '', { fast: fast && e.kind !== 'bridge' });
 
     // Pan is relative to the player, not the camera: the camera is locked
     // behind the plane, so the two agree and this is the cheaper of the pair.
@@ -653,7 +806,11 @@ export class Game {
 
     if (e.kind === 'bridge') {
       this.bridgesDown.add(e.sector);
-      this.checkpointZ = e.pos.z + 45;
+      const pace = (this.player.pos.z - this.paceZ) / Math.max(0.5, this.time - this.paceT);
+      const bonus = Math.round((clamp01((pace - PACE_FROM) / (PACE_FULL - PACE_FROM)) * PACE_SCORE) / 10) * 10;
+      if (bonus > 0) this.award(bonus, 'Trecho veloz', { link: false });
+      this.paceT = this.time;
+      this.paceZ = this.player.pos.z;
       this.fx.explosion(e.pos, 2.5);
       this.audio?.event('bridge', { pan });
       this.kick(0.85, HITSTOP_BRIDGE);
@@ -672,6 +829,8 @@ export class Game {
     this.deaths.push({ cause, z: Math.round(this.player.pos.z), t: +this.time.toFixed(1), ...(info ?? {}) });
     this.state = 'dying';
     this.dyingT = DYING_TIME;
+    this.chain = 0;
+    this.chainT = 0;
     this.fx.explosion(this.player.pos, 1.6);
     this.audio?.event('death', { cause });
     this.kick(1, HITSTOP_DEATH);
@@ -690,6 +849,8 @@ export class Game {
     this.nextChunk = Math.floor(z / CHUNK_LEN) - 1;
     this.player.reset(riverCenterX(z), z);
     this.fuel = FUEL_MAX;
+    this.paceT = this.time;
+    this.paceZ = z;
     this.state = 'playing';
     this.spawnAhead();
   }

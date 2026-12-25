@@ -16,7 +16,12 @@ import { meanLuma } from './bisect.mjs';
  * two things that silently rot in a WebGL project cannot rot unnoticed.
  */
 
-const WARPS = [2, 14, 30, 52, 78];
+// Seconds of autopilot flight before each capture. Pass some on the command
+// line to run a part of them; two halves can then run side by side (SHOTS_PORT).
+const ALL_WARPS = [2, 14, 27, 52, 68, 84, 108, 122];
+const WARPS = process.argv.slice(2).map(Number).filter(Boolean);
+if (!WARPS.length) WARPS.push(...ALL_WARPS);
+const PORT = +(process.env.SHOTS_PORT || 4173);
 const VIEWPORT = { width: 1280, height: 720 };
 
 /**
@@ -45,10 +50,10 @@ const MAX_DRAW_CALLS = 220;
 const MAX_TRIANGLES = 800_000;
 
 const server = await preview({
-  preview: { port: 4173, host: '127.0.0.1' },
+  preview: { port: PORT, host: '127.0.0.1' },
   logLevel: 'error',
 });
-const base = `http://127.0.0.1:4173`;
+const base = `http://127.0.0.1:${PORT}`;
 
 await mkdir('shots', { recursive: true });
 
@@ -183,7 +188,7 @@ for (const warp of WARPS) {
   await page.close();
 }
 
-await writeFile('shots/report.json', JSON.stringify(report, null, 2));
+await writeFile(`shots/report-${PORT}.json`, JSON.stringify(report, null, 2));
 await browser.close();
 await server.close();
 

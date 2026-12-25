@@ -7,6 +7,7 @@ import {
   shoreSDF, WORLD_SEED, GATE_SPACING, doubleChannel,
 } from '../world/river.js';
 import { makeEntityMesh } from '../view/shapes.js';
+import { climaxOf, armBoss, stepMonitor, stepAirship, BOSS_AT } from './climax.js';
 
 export const BRIDGE_SPACING = GATE_SPACING;
 const FUEL_SPACING = 700;
@@ -56,6 +57,11 @@ export const SPEC = {
   fuel: { r: 0, score: 20, y: 0 },
   bridge: { r: 0, score: 500, y: 7 },
   rock: { r: 0, score: 0, y: 0 },
+  drone: { r: 3.0, score: 40, y: 7 },
+  mine: { r: 3.4, score: 30, y: 1.4, hitY: 3.2 },
+  // Bosses are hit in plan, over halfW x halfL (see Game.bulletHits).
+  monitor: { r: 9, score: 2500, y: 0, halfW: 8.2, halfL: 16.5, scale: 1.27 },
+  airship: { r: 3, score: 3000, y: 21, halfW: 10, halfL: 29, scale: 1.6 },
 };
 
 /**
@@ -92,6 +98,11 @@ export const SPEC = {
  *   heliAim    0 = the heli fires straight down its own line; 1 = at where
  *              the plane is now. Never at where it is going to be.
  *   balloon    probability of a balloon per chunk at a choke point
+ *   drones     probability per chunk of a flight of three, weaving together
+ *   mines      probability per chunk of a mine barrier with one gap in it
+ *
+ * Stretches 3, 6, 9... hold a climax (climax.js). A boss gets the river to
+ * itself, so rows 3 and 6 mostly show in the stretches either side.
  */
 export const DIFFICULTY = [
   { density: 0.35, weights: [0.70, 0.30, 0.00, 0.00], jetSpeed: [55, 80], tankFire: 4.5, tankRange: 110, tankCone: 0.60, shellSpeed: 90, lead: 0.55, heliBurst: 0, heliAim: 0, balloon: 0 },
@@ -100,6 +111,13 @@ export const DIFFICULTY = [
   { density: 1.10, weights: [0.34, 0.28, 0.20, 0.18], jetSpeed: [68, 96], tankFire: 3.2, tankRange: 150, tankCone: 0.90, shellSpeed: 96, lead: 0.85, heliBurst: 2.6, heliAim: 0, balloon: 0.30 },
   { density: 1.50, weights: [0.28, 0.27, 0.24, 0.21], jetSpeed: [76, 106], tankFire: 2.6, tankRange: 170, tankCone: 1.00, shellSpeed: 100, lead: 1.0, heliBurst: 2.1, heliAim: 1, balloon: 0.38 },
   { density: 2.00, weights: [0.22, 0.26, 0.28, 0.24], jetSpeed: [84, 116], tankFire: 2.1, tankRange: 190, tankCone: 1.10, shellSpeed: 104, lead: 1.0, heliBurst: 1.7, heliAim: 1, balloon: 0.45 },
+  // From here the stretches belong to new machines in formation, so the old
+  // ones step back a little to make room: more *kinds* of question, not more
+  // things on screen.
+  { density: 1.60, weights: [0.24, 0.26, 0.28, 0.22], jetSpeed: [84, 116], tankFire: 2.1, tankRange: 190, tankCone: 1.10, shellSpeed: 104, lead: 1.0, heliBurst: 1.7, heliAim: 1, balloon: 0.35, drones: 0.55, mines: 0 },
+  { density: 1.60, weights: [0.28, 0.24, 0.28, 0.20], jetSpeed: [86, 118], tankFire: 2.1, tankRange: 190, tankCone: 1.10, shellSpeed: 104, lead: 1.0, heliBurst: 1.7, heliAim: 1, balloon: 0.35, drones: 0.35, mines: 0.5 },
+  { density: 0.70, weights: [0.50, 0.00, 0.50, 0.00], jetSpeed: [80, 110], tankFire: 2.1, tankRange: 190, tankCone: 1.10, shellSpeed: 104, lead: 1.0, heliBurst: 1.7, heliAim: 1, balloon: 0, drones: 0, mines: 0 },
+  { density: 1.90, weights: [0.22, 0.26, 0.28, 0.24], jetSpeed: [88, 120], tankFire: 2.0, tankRange: 190, tankCone: 1.10, shellSpeed: 106, lead: 1.0, heliBurst: 1.6, heliAim: 1, balloon: 0.40, drones: 0.5, mines: 0.4 },
 ];
 
 const WEIGHT_KINDS = ['ship', 'heli', 'jet', 'tank'];
@@ -197,6 +215,7 @@ const HELI_MIN_SHOT_DZ = 130;
 const HELI_CLOSE_DURING_TELL = 75;
 const HELI_FIRE_FAR = 340;
 const HELI_WARMUP = 400;
+const HELI_TURN = 1.1;
 
 // --- Balloon ---
 const BALLOON_SWAY_X = 1.2;
@@ -257,6 +276,18 @@ function makeEntity(kind, x, y, z) {
     // Fuel depot: rafts still afloat, and the grace period after one goes.
     segs: 0,
     shield: 0,
+    // Bosses.
+    hp: 0,
+    hpMax: 0,
+    gun: 0,
+    gap: 0,
+    zEnd: 0,
+    lap: 0,
+    active: false,
+    // Drones: place in the flight.
+    slot: 0,
+    // Already flown past: a near miss is counted once.
+    passed: false,
   };
 }
 
@@ -314,7 +345,20 @@ export function spawnChunk(game, ci) {
   // --- Hostiles: everything below reads the sector's row of the table. The
   // sector is 1-based here to match game.sector. ---
   const sector = Math.floor(z0 / BRIDGE_SPACING) + 1;
-  const D = difficultyFor(sector);
+  const climax = climaxOf(sector - 1);
+  if (climax && climax.type !== 'storm') {
+    // The boss has this stretch to itself, apart from the fuel.
+    const bz = climax.k * BRIDGE_SPACING + BOSS_AT;
+    if (bz >= z0 && bz < z1 && !game.climaxDone?.has(climax.k)) {
+      const e = makeEntity(climax.type, riverCenterX(bz), SPEC[climax.type].y, bz);
+      armBoss(e, climax, game);
+      game.add(e);
+    }
+    return;
+  }
+  // Past the first lap a storm's row is the storm's own; every other stretch
+  // beyond the table repeats its last row.
+  const D = climax?.type === 'storm' ? DIFFICULTY[8] : difficultyFor(sector);
   // Error diffusion instead of a coin flip per chunk. The same average, but
   // evenly paced: a coin flip at these densities produced long empty runs
   // followed by clumps, and a clump is exactly the "too many at once" the
@@ -366,6 +410,56 @@ export function spawnChunk(game, ci) {
   // a narrow gorge — so blocking one lane is a real choice, not a nuisance.
   // Open water gets them at a reduced rate. ---
   spawnBalloon(game, z0, z1, D, rnd, (z) => blocked(z) || placed.some((pz) => Math.abs(pz - z) < BALLOON_HOSTILE_CLEAR));
+
+  // Not in the first moments past a gate: a formation needs to be seen coming.
+  const early = (z) => blocked(z) || z - (sector - 1) * BRIDGE_SPACING < FORMATION_CLEAR;
+  if (D.drones && rnd() < D.drones) spawnDrones(game, z0 + CHUNK_LEN * (0.3 + 0.4 * rnd()), rnd, early);
+  if (D.mines && rnd() < D.mines) spawnMineBarrier(game, z0 + CHUNK_LEN * (0.3 + 0.4 * rnd()), rnd, early);
+}
+
+const FORMATION_CLEAR = 330;
+const DRONE_GAP_X = 8;
+const DRONE_GAP_Z = 9;
+const DRONE_WEAVE = 7;
+const DRONE_SPEED = 34;
+
+/** Three in a V, sharing one phase so the flight moves as a body. */
+function spawnDrones(game, z, rnd, blocked) {
+  const x = pickChannelX(z, rnd, DRONE_GAP_X + DRONE_WEAVE + 3);
+  const phase = rnd() * Math.PI * 2;
+  if (x === null || blocked(z)) return;
+  for (const slot of [0, -1, 1]) {
+    const e = makeEntity('drone', x + slot * DRONE_GAP_X, SPEC.drone.y, z + Math.abs(slot) * DRONE_GAP_Z);
+    e.baseX = x;
+    e.slot = slot;
+    e.phase = phase;
+    game.add(e);
+  }
+}
+
+const MINE_PITCH = 10.5;
+/** Clear water in a barrier, bank to nearest mine: two and a half planes. */
+export const MINE_GAP = 30;
+
+/** A row across open river with one gap. Fly the gap, or shoot a wider one. */
+function spawnMineBarrier(game, z, rnd, blocked) {
+  const roll = rnd();
+  if (blocked(z) || islandAt(z).amt > 0) return;
+  if (Math.abs(z - Math.round(z / BRIDGE_SPACING) * BRIDGE_SPACING) < 90) return;
+  const cx = riverCenterX(z);
+  const span = riverHalfWidth(z) - 5;
+  const gapAt = cx + (roll * 2 - 1) * Math.max(0, span - MINE_GAP / 2);
+  for (let x = cx - span; x <= cx + span; x += MINE_PITCH) {
+    if (Math.abs(x - gapAt) < MINE_GAP / 2) continue;
+    spawnMine(game, x, SPEC.mine.y, z + Math.sin(x) * 3);
+  }
+}
+
+function spawnMine(game, x, y, z) {
+  const e = makeEntity('mine', x, y, z);
+  e.baseX = x;
+  e.phase = x * 0.7 + z;
+  game.add(e);
 }
 
 /**
@@ -615,8 +709,23 @@ function stepHeli(e, dt, player, game) {
     // first was, the clock never ran out: the plane crosses the window in a
     // second and a half, so early-sector helicopters never fired at all.
     e.fireT -= dt;
-    if (e.fireT <= 0 && dz > HELI_FIRE_NEAR + HELI_CLOSE_DURING_TELL && dz < HELI_FIRE_FAR) e.tellT = HELI_TELL;
+    if (e.fireT <= 0 && dz > HELI_FIRE_NEAR + HELI_CLOSE_DURING_TELL && dz < HELI_FIRE_FAR && !(game.time < game.heliTurn)) {
+      e.tellT = HELI_TELL;
+      // They take turns. Two shots at once, one from each side, at the mouth
+      // of a double channel left nowhere to go: the test pilot died there
+      // twenty-two times running.
+      game.heliTurn = game.time + HELI_TURN;
+    }
   }
+}
+
+/**
+ * A closed gate is closed to them too. Jets used to fly down through it from
+ * the next stretch and arrive from behind whatever boss was in front of it.
+ */
+function behindGate(e, player, game) {
+  const k = Math.floor(e.pos.z / BRIDGE_SPACING);
+  return k > Math.floor(player.pos.z / BRIDGE_SPACING) && !!game?.bridgesDown && !game.bridgesDown.has(k);
 }
 
 export function stepEntity(e, dt, player, game) {
@@ -646,6 +755,7 @@ export function stepEntity(e, dt, player, game) {
       stepHeli(e, dt, player, game);
       break;
     case 'jet': {
+      if (behindGate(e, player, game)) break;
       e.pos.z += e.vz * dt;
       // Drifts toward the player's lane without ever fully locking on — but
       // stays in its own arm of a double channel rather than cutting across
@@ -657,6 +767,26 @@ export function stepEntity(e, dt, player, game) {
     }
     case 'tank':
       stepTank(e, dt, player, game);
+      break;
+    case 'drone': {
+      if (behindGate(e, player, game)) break;
+      e.phase += dt * 1.9;
+      e.pos.z -= DRONE_SPEED * dt;
+      e.pos.x = e.baseX + Math.sin(e.phase) * DRONE_WEAVE + e.slot * DRONE_GAP_X;
+      armBounds(e.prevPos.x, e.pos.z);
+      e.pos.x = clamp(e.pos.x, _lo + 4, Math.max(_lo + 4, _hi - 4));
+      break;
+    }
+    case 'mine':
+      // Laid by the airship it falls to the water; then it only bobs.
+      e.phase += dt * 1.6;
+      e.pos.y = e.pos.y > SPEC.mine.y + 0.4 ? e.pos.y - 14 * dt : SPEC.mine.y + Math.sin(e.phase) * 0.25;
+      break;
+    case 'monitor':
+      stepMonitor(e, dt, player, game);
+      break;
+    case 'airship':
+      stepAirship(e, dt, player, game, spawnMine);
       break;
     case 'balloon': {
       // Slow sway on a tether. Small on purpose: the balloon marks a lane, and
@@ -679,7 +809,7 @@ export function stepEntity(e, dt, player, game) {
 const GROW_NEAR = 170;
 const GROW_FAR = 620;
 const GROW_MAX = 1.75;
-const GROWS = { ship: 1, heli: 1, jet: 1, tank: 1, balloon: 1 };
+const GROWS = { ship: 1, heli: 1, jet: 1, tank: 1, balloon: 1, drone: 1, mine: 1 };
 
 /** Render transform for an entity, given the sim interpolation factor. */
 export function syncEntityMesh(e, alpha, playerZ = e.pos.z) {
@@ -717,6 +847,28 @@ export function syncEntityMesh(e, alpha, playerZ = e.pos.z) {
       // Children are seg0..seg3, near end first; the spent ones are gone.
       for (let i = 0; i < FUEL_SEGS; i++) e.mesh.children[i].visible = i >= FUEL_SEGS - e.segs;
       break;
+    case 'drone':
+      e.mesh.rotation.z = -Math.cos(e.phase) * 0.3;
+      break;
+    case 'monitor':
+    case 'airship': {
+      // Children named by what they show: the lamp of the gun about to fire
+      // swells, and damage takes pieces off.
+      if (!e.part) {
+        e.part = Object.fromEntries(e.mesh.children.map((c) => [c.name, c]));
+        e.mesh.scale.setScalar(SPEC[e.kind].scale);
+      }
+      const { lamp0, lamp1, keep0, keep1, smoke } = e.part;
+      const s = 0.6 + e.tellT * 1.1;
+      if (lamp1) { lamp0.scale.setScalar(e.gun === 0 ? s : 0.6); lamp1.scale.setScalar(e.gun === 1 ? s : 0.6); } else lamp0.scale.setScalar(s);
+      const hp01 = e.hp / e.hpMax;
+      if (keep0) keep0.visible = hp01 > 0.66;
+      if (keep1) keep1.visible = hp01 > 0.33;
+      if (smoke) smoke.visible = hp01 <= 0.33;
+      // A hit shoves it: the one cue that reads at any distance.
+      e.mesh.rotation.z = Math.sin(e.flashT * 60) * e.flashT * 0.35;
+      break;
+    }
     case 'balloon':
       e.mesh.rotation.y = Math.sin(e.phase * 0.5) * 0.12;
       e.mesh.rotation.z = Math.sin(e.phase) * 0.06;

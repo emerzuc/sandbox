@@ -15,6 +15,9 @@ import { guardFlatNormals } from './shaderGuards.js';
  *   Comporta    steel floodgate across the whole river         (kind 'bridge')
  *   Balsas      four moored fuel rafts                         (kind 'fuel')
  *
+ * and, further up: Drone (quadcopter), Mina (horned mine), Couraçado (river
+ * monitor) and Dirigível (mine-laying airship).
+ *
  * Rules:
  *
  *   - Silhouette first, then hue. At 200 units and 80 units/s of closing speed
@@ -71,6 +74,12 @@ export const MAT = {
   jet: signal(PALETTE.foeJet),
   balloon: signal(PALETTE.foeBalloon),
   battery: signal(PALETTE.foeBattery),
+  drone: signal(PALETTE.foeDrone),
+  mine: signal(PALETTE.foeMine, { roughness: 0.35 }),
+  monitor: signal(PALETTE.foeMonitor),
+  airship: signal(PALETTE.foeAirship),
+  warn: glow(PALETTE.hostileTracer, 1.7),
+  soot: std(PALETTE.explosionSmoke, { roughness: 1 }),
   pale: signal(PALETTE.foePale),
   dark: std(PALETTE.foeDark),
   lamp: glow(PALETTE.foeLamp, 0.8),
@@ -411,6 +420,101 @@ function buildBattery() {
   return g;
 }
 
+/** Drone. A cross of arms with a guarded rotor at each end; lamp to the front. */
+function buildDrone() {
+  const parts = [
+    [MAT.drone, loft(OCT, [sec(-1.3, 0.5, 0.35), sec(-0.5, 1.0, 0.6), sec(0.8, 0.9, 0.55), sec(1.4, 0.4, 0.3)])],
+    [MAT.lamp, new THREE.IcosahedronGeometry(0.42, 1).translate(0, 0, -1.4)],
+  ];
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      parts.push([MAT.dark, box(2.6, 0.22, 0.34).rotateY(-sx * sz * 0.75).translate(sx * 1.1, 0.1, sz * 1.0)]);
+      parts.push([MAT.drone, new THREE.TorusGeometry(1.0, 0.16, 5, 12).rotateX(Math.PI / 2).translate(sx * 2.0, 0.3, sz * 1.8)]);
+      parts.push([MAT.dark, box(1.8, 0.06, 0.24).rotateY(sx + sz).translate(sx * 2.0, 0.38, sz * 1.8)]);
+    }
+  }
+  return assemble(parts);
+}
+
+/** Mina. Black ball, pale belt, lit horns: danger that does not move. */
+function buildMine() {
+  const parts = [
+    [MAT.mine, new THREE.IcosahedronGeometry(2.5, 1)],
+    [MAT.pale, new THREE.TorusGeometry(2.45, 0.28, 5, 16).rotateX(Math.PI / 2)],
+  ];
+  for (let i = 0; i < 7; i++) {
+    const g = tube(0.2, 0.34, 1.1, 6).translate(0, 2.7, 0);
+    const tip = new THREE.IcosahedronGeometry(0.36, 0).translate(0, 3.3, 0);
+    if (i) { const a = (i / 6) * Math.PI * 2; for (const q of [g, tip]) q.rotateZ(1.0).rotateY(a); }
+    parts.push([MAT.mine, g], [MAT.warn, tip]);
+  }
+  return assemble(parts);
+}
+
+const named = (name, group, x = 0, y = 0, z = 0) => { group.name = name; group.position.set(x, y, z); return group; };
+const smokePile = () => assemble([
+  [MAT.soot, new THREE.IcosahedronGeometry(1.8, 1).translate(-1, 1, 0)],
+  [MAT.soot, new THREE.IcosahedronGeometry(2.4, 1).translate(0.8, 3, 1.5)],
+  [MAT.soot, new THREE.IcosahedronGeometry(3.0, 1).translate(-0.4, 5.6, 3.6)],
+]);
+
+/**
+ * Couraçado. It backs away upriver, so what the player sees is the stern: a
+ * wide low deck, a turret on each quarter with the lamp that says which one is
+ * next, a stepped tower between them. The parts called keep0 and keep1 are shot
+ * away as it takes damage; `smoke` shows near the end.
+ */
+function buildMonitor() {
+  const g = new THREE.Group();
+  const HULL = [[-1, 1], [-1.04, 0.2], [-0.8, -0.9], [0.8, -0.9], [1.04, 0.2], [1, 1]];
+  const parts = [
+    [MAT.monitor, loft(HULL, [sec(-13, 5.2, 1.9, 0.4), sec(-11, 6.4, 2.2, 0.4), sec(6, 6.4, 2.2, 0.4), sec(13, 1.4, 2.4, 0.9)])],
+    [MAT.pale, box(13.2, 0.35, 20).translate(0, 2.0, -2.5)],
+    [MAT.monitor, box(5.4, 2.6, 8).translate(0, 3.6, 1.5)],
+    [MAT.dark, box(10, 1.3, 0.3).translate(0, 0.8, -13.0)],
+    [MAT.dark, tube(0.3, 0.4, 5, 6).translate(0, 9.6, 2.5)],
+  ];
+  for (const x of [-3.4, 0, 3.4]) parts.push([MAT.lamp, box(1.2, 0.6, 0.3).translate(x, 0.8, -13.15)]);
+  g.add(...assemble(parts).children);
+  const turret = () => assemble([
+    [MAT.monitor, loft(OCT, [sec(0, 2.3), sec(1.5, 2.0), sec(2.0, 1.2)]).rotateX(-Math.PI / 2)],
+    [MAT.dark, tube(0.38, 0.46, 4.6, 8).rotateX(Math.PI / 2).translate(0, 1.0, -3.8)],
+  ]);
+  for (const sx of [-1, 1]) g.add(named(`turret${sx}`, turret(), sx * 3.9, 2.2, -6.5));
+  const lamp = () => new THREE.Mesh(new THREE.IcosahedronGeometry(0.95, 1), MAT.warn);
+  g.add(named('lamp0', lamp(), -3.9, 5.2, -7), named('lamp1', lamp(), 3.9, 5.2, -7));
+  g.add(named('keep0', assemble([[MAT.pale, box(4.4, 2.2, 4).translate(0, 6, 1.8)], [MAT.lamp, box(3.8, 0.6, 0.2).translate(0, 6.2, -0.3)]])));
+  g.add(named('keep1', assemble([
+    [MAT.boat, tube(0.9, 1.1, 3.4, 8).translate(-1.9, 6.4, 5.2)], [MAT.boat, tube(0.9, 1.1, 3.4, 8).translate(1.9, 6.4, 5.2)],
+    [MAT.dark, box(6.6, 0.3, 0.6).translate(0, 9.4, 2.5)],
+  ])));
+  g.add(named('smoke', smokePile(), 0, 5, 2));
+  return g;
+}
+
+/** Dirigível. Ribbed envelope seen from astern: four fins, engine cars, and a
+ *  lit bomb bay under it, which is where the mines come from. */
+function buildAirship() {
+  const g = new THREE.Group();
+  const parts = [[MAT.airship, loft(OCT, [
+    sec(-18, 0.6), sec(-14, 3.2), sec(-7, 5.6), sec(2, 6.2), sec(11, 5.2), sec(16, 2.8), sec(18.5, 0.4),
+  ])]];
+  for (const [z, r] of [[-10, 4.7], [-3, 6.0], [5, 6.15], [12, 4.8]]) parts.push([MAT.dark, new THREE.TorusGeometry(r, 0.3, 5, 16).translate(0, 0, z)]);
+  parts.push([MAT.dark, box(3.4, 2.4, 11).translate(0, -7.2, -1)]);
+  parts.push([MAT.lamp, box(3.5, 0.6, 8).translate(0, -6.9, -1)]);
+  for (const sx of [-1, 1]) {
+    parts.push([MAT.dark, loft(OCT, [sec(-2, 0.7), sec(1.4, 0.8), sec(2, 0.3)]).translate(sx * 6.6, -3.4, 2)]);
+    parts.push([MAT.dark, box(2.0, 0.3, 0.6).translate(sx * 5.6, -3.4, 2)]);
+  }
+  g.add(...assemble(parts).children);
+  const fin = [[2.2, -10], [7.4, -15], [7.4, -18.5], [1.0, -17]];
+  g.add(named('keep0', assemble([[MAT.jet, slab(fin, 0.4)], [MAT.jet, slab(mirrorX(fin), 0.4)]])));
+  g.add(named('keep1', assemble([[MAT.jet, upright(fin, 0.4)]])));
+  g.add(named('lamp0', new THREE.Mesh(new THREE.IcosahedronGeometry(1.1, 1), MAT.warn), 0, -8.6, -7));
+  g.add(named('smoke', smokePile(), 1, 3, -4));
+  return g;
+}
+
 // ------------------------------------------------------------------- river
 
 /**
@@ -512,6 +616,10 @@ const TEMPLATES = {
   fuel: buildRafts(),
   bridge: buildGate(),
   rock: buildRock(),
+  drone: buildDrone(),
+  mine: buildMine(),
+  monitor: buildMonitor(),
+  airship: buildAirship(),
 };
 
 export function makePlane() {

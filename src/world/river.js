@@ -55,7 +55,8 @@ export const GATE_SPACING = 1000;
  * under a bridge, and none where a plane is set down.
  *
  * Sectors alternate: odd ones (1, 3, 5…) are open river, even ones have a
- * double channel. A coin per sector was tried first and gave four doubles in
+ * double channel — except every third one, which belongs to a climax (see
+ * game/climax.js) and needs the whole river. A coin per sector was tried first and gave four doubles in
  * a row, with no open reach for a shore battery until sector 8. Alternating
  * gives each sector a character instead — open water with guns on the banks,
  * then twin channels with boats in them.
@@ -98,7 +99,7 @@ function stretchOf(k) {
   let s = stretches.get(k);
   if (s !== undefined) return s;
   s = null;
-  if (k >= 1 && k % 2 === 1) {
+  if (k >= 1 && k % 2 === 1 && (k + 1) % 3 !== 0) {
     const from = k * GATE_SPACING + DOUBLE_FROM;
     const to = k * GATE_SPACING + DOUBLE_TO;
     const mid = (from + to) / 2;
@@ -194,19 +195,20 @@ export function shoreSDF(x, z) {
 
 /**
  * How stepped the hills are, by place: tableland is all ledges, forest hills
- * are round, the drowned city sits in old quarry terraces. Keyed to the same
- * stretches as BIOMES in art/direction.js and eased over the same distance.
+ * are round, the drowned city sits in old quarry terraces. One entry per place,
+ * in the order of BIOMES in art/direction.js, eased over the same distance.
  */
 const TERRACE_H = 11;
-const TERRACE = [0.92, 0.92, 0.3, 0.3, 0.65];
+const TERRACE = [0.92, 0.3, 0.65, 0, 0.5];
+const PLACE_LEN = 2 * GATE_SPACING;
 let _tz = NaN;
 let _ta = 0;
 function terraceAmt(z) {
   if (z === _tz) return _ta;
-  const k = Math.max(0, Math.floor(z / GATE_SPACING));
-  const at = (i) => TERRACE[Math.min(TERRACE.length - 1, Math.max(0, i))];
+  const k = Math.max(0, Math.floor(z / PLACE_LEN));
+  const to = TERRACE[k % TERRACE.length];
   _tz = z;
-  _ta = lerp(at(k - 1), at(k), smoothstep(clamp01((z - k * GATE_SPACING) / 400)));
+  _ta = k === 0 ? to : lerp(TERRACE[(k - 1) % TERRACE.length], to, smoothstep(clamp01((z - k * PLACE_LEN) / 400)));
   return _ta;
 }
 

@@ -9,7 +9,7 @@ Jogo original: nome, personagens, visual, mundo e som são próprios. O projeto
 começou como um estudo de um clássico do gênero; aquela versão está preservada
 no commit `a0cd0c2`.
 
-**Estado: pacote 1 — identidade, cenário e legibilidade.**
+**Estado: pacote 2 — clímax, conteúdo e risco que recompensa.**
 
 | Máquina | O que faz | Cor |
 |---|---|---|
@@ -18,11 +18,23 @@ no commit `a0cd0c2`.
 | Caça | desce o rio na sua direção | amarelo |
 | Aeróstato | balão ancorado por cabo, fecha um caminho | rosa |
 | Bateria | canhão na margem; só o tiro diagonal alcança | vermelho |
+| Drones | esquadrilha de três, a partir do trecho 7 | azul |
+| Minas | barreira com uma passagem, a partir do trecho 8 | pretas, pontas acesas |
 | Comporta | fecha o rio inteiro; atire para abrir | aço com roda dourada |
 | Balsas de combustível | quatro em fila; voe por cima para reabastecer | verde, setas acesas |
 
-Três lugares: **Chapada** (trechos 1–2), **Mata Funda** (3–4) e **Cidade
-Afogada** (5 em diante).
+Cinco lugares, dois trechos cada, e o rio dá a volta: **Chapada**, **Mata
+Funda**, **Cidade Afogada**, **Dunas Brancas** e **Serra da Lua**.
+
+**Clímax a cada três trechos** (`src/game/climax.js`), em rodízio e mais duro a
+cada volta: *couraçado* (3), que recua atirando uma torre por vez; *dirigível*
+(6), que semeia minas; *tempestade* (9), com raios anunciados por círculos na
+água 1,15 s antes. Nenhum trava a partida: quem não vence passa e perde o
+prêmio. O dano no chefe fica guardado entre vidas.
+
+**Risco que recompensa:** cada alvo ou passagem raspando é um elo; a cada três
+elos o multiplicador sobe (até x5) e cinco segundos parado o zeram. Abater em
+alta velocidade vale 1,5×, e cruzar o trecho acima do cruzeiro paga na comporta.
 
 ```
 npm install
@@ -66,8 +78,10 @@ Nada se move até o primeiro input; perder o foco pausa. Parâmetros de URL:
 | `game/game.js` | Sim a 120 Hz com interpolação; relógio de tensão (combustível); raspão; projéteis hostis com um dono só |
 | `game/entities.js` | Os sete tipos (os `kind` internos seguem `ship`, `heli`, `jet`, `balloon`, `tank`, `bridge`, `fuel`); `DIFFICULTY` por trecho; máquinas distantes são desenhadas até 1,75× maiores e voltam ao tamanho real a 170 unidades, antes de poderem colidir |
 | `view/marker.js` | Sombra de gameplay sob o avião — a sombra física, com sol rasante, cairia deslocada e informaria errado |
-| `art/direction.js` | Paleta única **e** `BIOMES`: chapada (1–2), mata (3–4), cidade afogada (5+), blend de 400 unidades a partir da comporta |
+| `art/direction.js` | Paleta única **e** `BIOMES`: os cinco lugares, blend de 400 unidades a partir da comporta |
 | `art/identity.js` | Nome do jogo, frase de abertura, nomes dos lugares |
+| `game/climax.js` | Couraçado, dirigível e tempestade: quando, onde e como atacam |
+| `view/storm.js` | Chuva, círculos de aviso e raios; só mostra, quem decide é a simulação |
 | `core/input.js` | Teclado, toque e gamepad atrás de uma interface analógica; bordas com latch |
 | `view/sky.js` | Domo de céu em três paradas que os biomas pintam; a água reflete |
 | `core/autopilot.js` | Piloto determinístico — é o harness, não feature |
@@ -80,7 +94,8 @@ fixo com câmera em tempo de frame; **nenhuma cor literal fora de
 ## Verificação
 
 `npm run shots` sobe o build headless, pilota com o autopilot e captura estados
-fixos em `shots/`. Reprova em:
+fixos em `shots/`. Aceita uma lista de instantes, para rodar em duas metades
+(`SHOTS_PORT=4183 node tools/shots.mjs 14 52 84 122`). Reprova em:
 
 - erro de console **ou warning de GL** — o Chrome reporta draw call descartado
   como warning;
@@ -93,7 +108,7 @@ fixos em `shots/`. Reprova em:
 - **três mortes no mesmo ponto** — uma morte para inimigo é o bot jogando mal;
   três no mesmo lugar é um lugar por onde ninguém passa.
 
-`npm run sim` roda em Node, sem navegador: 40 asserções sobre o que os
+`npm run sim` roda em Node, sem navegador: 57 asserções sobre o que os
 playtests reclamaram, cada uma fixada como regra — pista livre no início e no
 respawn, nada atira de volta antes do setor 3, navio nunca sai da água (testado
 nos dois canais de cada ilha), posto perde uma letra por tiro com 0,35 s de
@@ -227,6 +242,20 @@ Quarto playtest ("triplo direcionado é covardia", "tomei tiro vindo de trás"):
     corre desde que o helicóptero entra em vista; o aviso (tell) continua só
     podendo começar dentro da janela.
 
+Pacote 2:
+
+26. **Caça atravessando a comporta fechada.** Descia do trecho seguinte e surgia
+    por trás do chefe. Agora caças e drones esperam a comporta abrir.
+27. **Progresso salvo de longe.** Atirar na comporta a meio trecho já movia o
+    ponto de retorno; morrer em seguida levava o avião para a frente. Salva ao
+    passar por ela.
+28. **Chefe fechando a saída.** Parado diante da comporta, o couraçado tomava
+    metade de um rio estreito. Sem rio à frente, ele encalha na margem.
+
+29. **Tiro cruzado na bifurcação.** Dois helicópteros atiravam juntos, um de cada
+    lado, na entrada do canal duplo do trecho 10: o piloto morreu 22 vezes
+    seguidas ali. Eles se revezam, e um voo de dezesseis trechos virou teste.
+
 ## Como a fase 2 foi feita
 
 Seis agentes em paralelo, cada um dono de um conjunto disjunto de arquivos,
@@ -237,6 +266,6 @@ juntos.
 
 ## Próximo
 
-Pacote 2: clímax a cada três trechos, conteúdo além do trecho 6, e risco que
-recompensa. Em aberto: nome definitivo, celular real, fps em GPU real — o
-cenário acrescentou ~25 draws, dentro do teto, mas só SwiftShader mediu.
+Pacote 3: tiro diagonal e melhorias temporárias, trilha dinâmica, motivo para
+voltar, causa da morte na tela e celular real. Em aberto: dificuldade dos
+chefes e da tempestade só foi medida pelo piloto automático; fps em GPU real.

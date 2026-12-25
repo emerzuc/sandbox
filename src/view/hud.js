@@ -1,14 +1,15 @@
 import { FUEL_MAX } from '../game/game.js';
 import { clamp01 } from '../core/math.js';
 import { GAME, BIOME_LABEL } from '../art/identity.js';
-import { BIOMES } from '../art/direction.js';
+import { BIOMES, BIOME_SPAN } from '../art/direction.js';
+import { BOSS_NAME } from '../game/climax.js';
 
 const $ = (id) => document.getElementById(id);
 const BEST_KEY = 'rr3d.best';
 
 /** "TRECHO 3 · MATA FUNDA" where a new place begins, the number alone after. */
 function stretchName(n) {
-  const b = BIOMES.find((q) => q.startSector === n);
+  const b = (n - 1) % BIOME_SPAN === 0 ? BIOMES[((n - 1) / BIOME_SPAN) % BIOMES.length] : null;
   return `${GAME.stretch} ${n}${b ? ` · ${BIOME_LABEL[b.name]}` : ''}`;
 }
 
@@ -45,6 +46,16 @@ export class Hud {
     this._sector = 1;
     this.bannerT = 0;
     this._score = 0;
+    this.combo = $('combo');
+    this.comboX = $('comboX');
+    this.comboBar = $('comboBar').firstElementChild;
+    this.bossBox = $('boss');
+    this.bossName = $('bossName');
+    this.bossBar = $('bossBar').firstElementChild;
+    this.feed = $('feed');
+    this.flash = $('flash');
+    this._boss = null;
+    this.lines = [];
     this.edgeL = $('edgeL');
     this.edgeR = $('edgeR');
 
@@ -63,6 +74,16 @@ export class Hud {
     this.title.textContent = title;
     this.sub.textContent = sub;
     this.keysLine.textContent = keys || '';
+  }
+
+  /** One line in the feed; the newest at the bottom, four at most. */
+  line({ text, pts, tone }) {
+    const el = document.createElement('div');
+    el.className = `note ${tone}`;
+    el.textContent = pts ? `${text} +${pts}` : text;
+    this.feed.append(el);
+    this.lines.push({ el, t: 1.7 });
+    if (this.lines.length > 4) this.lines.shift().el.remove();
   }
 
   update(game, dt, input, perf, mode = 'run') {
@@ -84,6 +105,32 @@ export class Hud {
         this.bannerT = 2.4;
       }
     }
+    for (const n of game.notes) {
+      if (n.tone === 'alert') { this.banner.textContent = n.text; this.bannerT = 2.4; } else this.line(n);
+    }
+    game.notes.length = 0;
+    for (let i = this.lines.length - 1; i >= 0; i--) {
+      const l = this.lines[i];
+      if (mode !== 'paused') l.t -= dt;
+      l.el.style.opacity = Math.min(1, l.t * 3).toFixed(2);
+      if (l.t <= 0) { l.el.remove(); this.lines.splice(i, 1); }
+    }
+
+    const mult = game.mult;
+    this.combo.style.opacity = game.chain > 0 && game.state === 'playing' ? (mult > 1 ? '1' : '.55') : '0';
+    this.comboX.textContent = `x${mult}`;
+    this.comboBar.style.transform = `scaleX(${game.chain01.toFixed(3)})`;
+
+    const boss = game.state === 'playing' ? game.boss : null;
+    if (boss !== this._boss) {
+      this._boss = boss;
+      this.bossBox.style.opacity = boss ? '1' : '0';
+      if (boss) this.bossName.textContent = BOSS_NAME[boss.kind];
+    }
+    if (boss) this.bossBar.style.transform = `scaleX(${(boss.hp / boss.hpMax).toFixed(3)})`;
+    // Kept faint and short: lightning, not a strobe.
+    this.flash.style.opacity = (game.flash * 0.16).toFixed(3);
+
     this.bannerT = Math.max(0, this.bannerT - dt);
     this.banner.style.opacity = Math.min(1, this.bannerT * 2.5, (2.4 - this.bannerT) * 4).toFixed(3);
     this.lives.textContent = String(Math.max(0, game.lives));

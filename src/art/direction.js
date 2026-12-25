@@ -65,6 +65,15 @@ export const PALETTE = {
   foeJet: 0xffc21a,
   foeBalloon: 0xff6f9a,
   foeBattery: 0xd2263c,
+  foeDrone: 0x3f7dff,
+  foeMine: 0x2a2630,
+  foeMonitor: 0x7d8a5a,
+  foeAirship: 0xc9b48a,
+  strike: 0xbfe0ff,
+  rain: 0xa8c4e0,
+  hullWood: 0x8a5a3c,
+  pine: 0x2f5a4a,
+  pineTop: 0x4a7a5c,
   foePale: 0xe4ddd0,
   foeDark: 0x33303a,
   foeLamp: 0xffe45c,
@@ -122,6 +131,8 @@ export const ATMOSPHERE = {
   hazeStrength: 0.42,
   /** 0..1: how much of the flat ground is green, and how stepped the hills are. */
   grassAmt: 0.62,
+  /** 0..1: how much of a night sky this is. */
+  stars: 0,
 };
 
 /** Renderer-level grade. Owned by main.js; nobody else sets these. */
@@ -157,7 +168,8 @@ export const SCALE = {
 };
 
 // =============================================================================
-// BIOMES — three places along one river, told apart in a glance.
+// BIOMES — five places along one river, told apart in a glance. Each
+// lasts BIOME_SPAN stretches; after the last the river comes round to the first.
 //
 // Each biome is a *partial* override of PALETTE + ATMOSPHERE; what it does not
 // name it inherits from the tableland, whose own override is empty.
@@ -175,6 +187,8 @@ export const SCALE = {
  * the game owns the gates, this only needs to know where they stand.
  */
 export const SECTOR_LENGTH = 1000;
+/** Stretches per place. */
+export const BIOME_SPAN = 2;
 
 /** Width of the blend band, in world units, starting at the boundary bridge. */
 export const BIOME_BLEND = 400;
@@ -188,7 +202,7 @@ export const BIOME_BLEND = 400;
 export const BIOME_FOLLOW = { rate: 2.0, teleport: 200 };
 
 /**
- * Sector tables. `startSector` is 1-based, as the HUD counts it. Keys must be
+ * Sector tables. In river order. Keys must be
  * ones biomeAt blends (the colour and scalar lists below); anything else —
  * sunDirection in particular — is fixed for the whole run, and a typo here
  * throws at load rather than silently doing nothing.
@@ -197,7 +211,6 @@ export const BIOMES = [
   {
     // Red layered tableland, dry trees, stilt houses. Late afternoon.
     name: 'chapada',
-    startSector: 1,
     palette: {},
     atmosphere: {},
   },
@@ -205,7 +218,6 @@ export const BIOMES = [
     // Deep forest: green to the waterline, black-tea water, wet blue air,
     // waterfalls off the walls.
     name: 'mata',
-    startSector: 3,
     palette: {
       skyZenith: 0x3f8f9c,
       skyHorizon: 0xdff0d2,
@@ -238,7 +250,6 @@ export const BIOMES = [
     // The drowned city at dusk: violet rock, magenta horizon, lit windows on
     // towers the reservoir swallowed.
     name: 'cidade',
-    startSector: 5,
     palette: {
       skyZenith: 0x2b2a6a,
       skyHorizon: 0xff9a7a,
@@ -268,6 +279,70 @@ export const BIOMES = [
       grassAmt: 0.5,
     },
   },
+  {
+    // White dunes at noon: hard light, almost no green, lagoon water.
+    name: 'dunas',
+    palette: {
+      skyZenith: 0x1f6fc4,
+      skyHorizon: 0xd8eef4,
+      skyMid: 0x74b8e4,
+      cloud: 0xffffff,
+      sunColor: 0xfff6e2,
+      sunIntensity: 2.9,
+      ambientSky: 0xa8cce4,
+      ambientGround: 0x9a8a70,
+      ambientIntensity: 0.7,
+      waterDeep: 0x0a4a74,
+      waterShallow: 0x3cb4b4,
+      rockLit: 0xd8c8a4,
+      rockShadow: 0xa09684,
+      rockCliff: 0xb8a27c,
+      rockHigh: 0xe8dcc0,
+      sand: 0xdccba4,
+      grass: 0x9aa860,
+    },
+    atmosphere: {
+      fogColor: 0xd4e4e8,
+      fogNear: 420,
+      fogFar: 1180,
+      hazeStrength: 0.36,
+      grassAmt: 0.12,
+    },
+  },
+  {
+    // Highland night: a moon where the sun was, stars, pines, lamps along the
+    // banks. Dark land, but the river stays the brightest thing in it.
+    name: 'serra',
+    palette: {
+      skyZenith: 0x060b24,
+      skyHorizon: 0x3a5a8c,
+      skyMid: 0x16264e,
+      cloud: 0x4a6490,
+      sunColor: 0xc4d8ff,
+      sunIntensity: 1.9,
+      ambientSky: 0x6a8cc8,
+      ambientGround: 0x2a3450,
+      ambientIntensity: 1.05,
+      waterDeep: 0x0c2038,
+      waterShallow: 0x2f6488,
+      waterFoam: 0xc8dcf0,
+      waterSpecular: 0xe4eeff,
+      rockLit: 0x5c6a86,
+      rockShadow: 0x343e5c,
+      rockCliff: 0x3a4460,
+      rockHigh: 0x8a9cbc,
+      sand: 0x8290a8,
+      grass: 0x2c5a58,
+    },
+    atmosphere: {
+      fogColor: 0x2c4470,
+      fogNear: 300,
+      fogFar: 1120,
+      hazeStrength: 0.4,
+      grassAmt: 0.85,
+      stars: 1,
+    },
+  },
 ];
 
 /** The entries of a blended biome, by type. Everything else is fixed for the run. */
@@ -280,7 +355,7 @@ export const BIOME_COLOR_KEYS = [
   'fogColor',
 ];
 export const BIOME_SCALAR_KEYS = [
-  'sunIntensity', 'ambientIntensity', 'fogNear', 'fogFar', 'hazeStrength', 'grassAmt',
+  'sunIntensity', 'ambientIntensity', 'fogNear', 'fogFar', 'hazeStrength', 'grassAmt', 'stars',
 ];
 
 function resolveBiome(biome) {
@@ -290,11 +365,26 @@ function resolveBiome(biome) {
     }
   }
   const src = { ...PALETTE, ...ATMOSPHERE, ...biome.palette, ...biome.atmosphere };
-  const out = { name: biome.name, startZ: (biome.startSector - 1) * SECTOR_LENGTH, from: 0, to: 0, t: 1 };
+  const out = { name: biome.name, from: 0, to: 0, t: 1 };
   // Hex -> linear at load, once, with the same conversion every use site does.
   for (const k of BIOME_COLOR_KEYS) out[k] = new THREE.Color(src[k]);
   for (const k of BIOME_SCALAR_KEYS) out[k] = src[k];
   return out;
+}
+
+const PLACE = { i: 0, prev: 0, t: 1 };
+/**
+ * Which place z is in: index into BIOMES, the one before it, and how far
+ * through the blend band between them (1 = past it). Same object every call.
+ */
+export function placeAt(z) {
+  const len = SECTOR_LENGTH * BIOME_SPAN;
+  const n = Math.max(0, Math.floor(z / len));
+  const u = n === 0 ? 1 : (z - n * len) / BIOME_BLEND;
+  PLACE.i = n % BIOMES.length;
+  PLACE.prev = n === 0 ? 0 : (n - 1) % BIOMES.length;
+  PLACE.t = u < 1 ? u * u * (3 - 2 * u) : 1;
+  return PLACE;
 }
 
 const RESOLVED = BIOMES.map(resolveBiome);
@@ -319,14 +409,7 @@ const BLENDED = resolveBiome(BIOMES[0]);
  * Inside a pure biome the entries are copied, not interpolated.
  */
 export function biomeAt(z) {
-  let i = RESOLVED.length - 1;
-  while (i > 0 && z < RESOLVED[i].startZ) i--;
-
-  let t = 1;
-  if (i > 0) {
-    const u = (z - RESOLVED[i].startZ) * INV_BLEND;
-    if (u < 1) t = u * u * (3 - 2 * u);
-  }
+  const { i, prev, t } = placeAt(z);
 
   const to = RESOLVED[i];
   if (t >= 1) {
@@ -344,7 +427,7 @@ export function biomeAt(z) {
     return BLENDED;
   }
 
-  const from = RESOLVED[i - 1];
+  const from = RESOLVED[prev];
   for (let k = 0; k < BIOME_COLOR_KEYS.length; k++) {
     const key = BIOME_COLOR_KEYS[k];
     BLENDED[key].lerpColors(from[key], to[key], t);
@@ -354,7 +437,7 @@ export function biomeAt(z) {
     const a = from[key];
     BLENDED[key] = a + (to[key] - a) * t;
   }
-  BLENDED.from = i - 1;
+  BLENDED.from = prev;
   BLENDED.to = i;
   BLENDED.t = t;
   return BLENDED;

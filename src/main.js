@@ -11,6 +11,7 @@ import { PostFX } from './view/post.js';
 import { Hud } from './view/hud.js';
 import { PositionMarker } from './view/marker.js';
 import { Sky } from './view/sky.js';
+import { StormView } from './view/storm.js';
 import { MAX_ROLL } from './game/player.js';
 import { setupLighting } from './view/lighting.js';
 import { Audio } from './audio/audio.js';
@@ -93,6 +94,7 @@ const post = new PostFX(renderer, scene, camera);
 const hud = new Hud();
 const marker = new PositionMarker(scene);
 const sky = new Sky(scene);
+const storm = new StormView(scene);
 
 renderer.domElement.tabIndex = 0;
 const controls = new Input(window, renderer.domElement);
@@ -226,6 +228,7 @@ function frame(now) {
   lighting.update(frameDt, game.player.pos.z, game.player.pos.x);
   renderer.shadowMap.needsUpdate = true;
   game.render(alpha);
+  storm.update(game, viewTime);
   marker.update(game.planeMesh.position, game.state === 'playing');
 
   // Effects run on the sim clock, not wall time, so a hitstop freezes them with
