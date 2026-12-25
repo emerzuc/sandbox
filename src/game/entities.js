@@ -12,12 +12,12 @@ export const BRIDGE_SPACING = GATE_SPACING;
 const FUEL_SPACING = 700;
 
 /**
- * A depot is four giant water lilies in a row down the river, each holding a
- * quarter of the nectar. Long on purpose — the first, a single tank, gave
+ * A depot is four moored rafts in a row down the river, each holding a
+ * quarter of the fuel. Long on purpose — the first, a single tank, gave
  * a third of a second of refuelling at cruise, which is a pickup, not a
  * decision. Forty-four units is over half a second at cruise and nearly a full
  * second throttled back, so slowing down to drink is a real choice again.
- * Segment 0 is the near end of the row: a shot takes the nearest pad first.
+ * Segment 0 is the near end of the row: a shot takes the nearest raft first.
  */
 export const FUEL_SEGS = 4;
 export const FUEL_SEG_LEN = 11;
@@ -45,7 +45,7 @@ export const RUNWAY = 350;
  * regular target because it needs the angled shot and a deliberate swing
  * toward the bank it is on.
  *
- * `fuel.score` is per pad; game.js handles the depot's segments itself.
+ * `fuel.score` is per raft; game.js handles the depot's segments itself.
  */
 export const SPEC = {
   ship: { r: 6.0, score: 30, y: 0 },
@@ -252,10 +252,9 @@ function makeEntity(kind, x, y, z) {
     burstT: 0,
     burstInterval: 0,
     dip: 0,
-    beat: 0,
     // Balloon: the anchor it sways around.
     baseX: x,
-    // Fuel depot: pads still afloat, and the grace period after one goes.
+    // Fuel depot: rafts still afloat, and the grace period after one goes.
     segs: 0,
     shield: 0,
   };
@@ -572,12 +571,8 @@ function stepHeli(e, dt, player, game) {
   e.dip = damp(e.dip, telling ? 1 : 0, 10, dt);
 
   if (e.mesh) {
-    if (!e.part) e.part = e.mesh.getObjectByName('wings');
-    // Wing beat: the pair is modelled raised, and Y swings through zero (never
-    // exactly zero — a singular matrix has no normals).
-    e.beat += dt * 38;
-    const b = Math.sin(e.beat);
-    if (e.part) e.part.scale.y = Math.abs(b) < 0.06 ? 0.06 : b;
+    if (!e.part) e.part = e.mesh.getObjectByName('rotor');
+    if (e.part) e.part.rotation.y += dt * 31;
   }
 
   if (e.burstInterval <= 0 || !game || !game.hostileFire) return;

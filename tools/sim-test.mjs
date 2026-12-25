@@ -229,7 +229,7 @@ const losses = [];
 let last = 4;
 run(6, input({ firing: true }), () => { if (depot.segs !== last) { losses.push(game.time); last = depot.segs; } });
 const gaps = losses.slice(1).map((t, i) => t - losses[i]);
-check('holding fire takes the depot one pad at a time', losses.length === 4 && gaps.every((g) => g >= 0.35 - 1e-6),
+check('holding fire takes the depot one raft at a time', losses.length === 4 && gaps.every((g) => g >= 0.35 - 1e-6),
   `gaps ${gaps.map((g) => g.toFixed(2)).join(' ')} s`);
 check('each pad scores 20; the depot is gone after the fourth', game.score === 80 && !game.ents.includes(depot));
 

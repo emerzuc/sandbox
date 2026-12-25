@@ -1,9 +1,9 @@
 # Rio Acima
 
-Arcade de voo em Three.js. Máquinas em forma de bicho represaram um rio
-brasileiro; você pilota o **Martim**, um avião-martim-pescador, e sobe a
-correnteza abrindo as comportas uma a uma. Título provisório: ele mora em
-`src/art/identity.js` (e na aba, em `index.html`).
+Arcade de voo em Three.js. Represaram um rio brasileiro e puseram um bloqueio
+para mantê-lo assim; você pilota um hidroavião bimotor e sobe a correnteza
+abrindo as comportas uma a uma. O título mora em `src/art/identity.js` (e na
+aba, em `index.html`).
 
 Jogo original: nome, personagens, visual, mundo e som são próprios. O projeto
 começou como um estudo de um clássico do gênero; aquela versão está preservada
@@ -11,15 +11,15 @@ no commit `a0cd0c2`.
 
 **Estado: pacote 1 — identidade, cenário e legibilidade.**
 
-| Quem | O que faz | Cor |
+| Máquina | O que faz | Cor |
 |---|---|---|
-| Jacaré | patrulha de margem a margem | laranja-brasa |
-| Libélula | paira e atira, um tiro por vez, a partir do trecho 3 | violeta |
-| Vespa | mergulha rio abaixo | amarelo e preto |
-| Baiacu | fica ancorado no ar, fechando um caminho | rosa |
-| Caranguejo | canhão na margem; só o tiro diagonal alcança | vermelho |
+| Lancha | patrulha de margem a margem | laranja |
+| Helicóptero | paira e atira, um tiro por vez, a partir do trecho 3 | violeta |
+| Caça | desce o rio na sua direção | amarelo |
+| Aeróstato | balão ancorado por cabo, fecha um caminho | rosa |
+| Bateria | canhão na margem; só o tiro diagonal alcança | vermelho |
 | Comporta | fecha o rio inteiro; atire para abrir | aço com roda dourada |
-| Vitórias-régias | quatro folhas de néctar; voe por cima para reabastecer | verde, miolo dourado |
+| Balsas de combustível | quatro em fila; voe por cima para reabastecer | verde, setas acesas |
 
 Três lugares: **Chapada** (trechos 1–2), **Mata Funda** (3–4) e **Cidade
 Afogada** (5 em diante).
@@ -41,7 +41,7 @@ npm run single   # build em um único HTML autocontido (dist/rio-acima.html)
 
 O tiro em diagonal herda o movimento lateral do avião — sai para o lado em que
 você está indo, e abre mais quanto mais devagar: 26° a toda, 32° no cruzeiro,
-37° freando. É o único que alcança os caranguejos da margem, e estilhaça ao bater
+37° freando. É o único que alcança as baterias da margem, e estilhaça ao bater
 no barranco.
 
 Nada se move até o primeiro input; perder o foco pausa. Parâmetros de URL:

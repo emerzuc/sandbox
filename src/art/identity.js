@@ -3,10 +3,10 @@
  * choosing the final title is a one-line change (index.html carries a copy of
  * it for the browser tab; tools/interact.mjs checks that the two agree).
  *
- * The world: someone dammed the river. Machines built in the shape of river
- * animals guard the floodgates; you fly the Martim, a plane built in the shape
- * of a kingfisher, upstream, opening them one by one. It drinks nectar from
- * giant water lilies.
+ * The world: someone dammed the river and posted a blockade to keep it that way
+ * — gunboats, helicopters, fighters, moored balloons, shore guns. You fly a
+ * twin-engined flying boat upstream and open the floodgates one by one,
+ * refuelling over rafts the river people leave moored for you.
  */
 export const GAME = {
   title: 'Rio Acima',

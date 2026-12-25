@@ -19,14 +19,14 @@ const CULL_BEHIND = 90;
 export const FUEL_MAX = 100;
 const FUEL_DRAIN_BASE = 1.55;
 const FUEL_DRAIN_SPEED = 2.6;
-// Tuned to the depot's length: a clean pass over all four pads at cruise is
+// Tuned to the depot's length: a clean pass over all four rafts at cruise is
 // worth about half a tank, throttled right back nearly a full one, flat out a
-// third. Every pad shot away takes its quarter with it. Speed costs fuel
+// third. Every raft shot away takes its quarter with it. Speed costs fuel
 // twice — once to burn, once to miss.
 const FUEL_REFILL = 84;
 // How far to the side of the depot the plane still drinks.
 const FUEL_REACH = 4.5;
-// After a pad goes, the next one cannot be hit for this long. Holding the
+// After a raft goes, the next one cannot be hit for this long. Holding the
 // trigger would otherwise erase the whole depot in under half a second; this
 // leaves time to notice and let go. Shots that arrive meanwhile are absorbed.
 const FUEL_SHIELD = 0.35;
@@ -128,6 +128,7 @@ export class Game {
     this.player = new Player();
 
     this.planeMesh = makePlane();
+    this.props = ['propL', 'propR'].map((n) => this.planeMesh.getObjectByName(n));
     scene.add(this.planeMesh);
 
     this.ents = [];
@@ -578,12 +579,12 @@ export class Game {
 
   // ------------------------------------------------------------- fuel depot
 
-  /** World z of the near end of the pads still afloat. */
+  /** World z of the near end of the rafts still afloat. */
   depotNearZ(e) {
     return e.pos.z - FUEL_HALF_LEN + (FUEL_SEGS - e.segs) * FUEL_SEG_LEN;
   }
 
-  /** One shot, one pad — nearest first. Inside the grace period: nothing. */
+  /** One shot, one raft — nearest first. Inside the grace period: nothing. */
   hitDepot(e, index) {
     if (e.shield > 0) return;
     this._tip.set(e.pos.x, 3, this.depotNearZ(e) + FUEL_SEG_LEN / 2);
@@ -624,7 +625,7 @@ export class Game {
   bulletHits(b, e) {
     if (e.kind === 'rock' || SPEC[e.kind].shootable === false) return false;
     if (e.kind === 'fuel') {
-      // Plan view: the pads lie flat under the shot.
+      // Plan view: the rafts lie flat under the shot.
       return (
         Math.abs(b.pos.x - e.pos.x) < FUEL_HALF_W + 0.7 &&
         b.pos.z > this.depotNearZ(e) - 1.5 && b.pos.z < e.pos.z + FUEL_HALF_LEN
@@ -701,6 +702,8 @@ export class Game {
     this.planeMesh.position.lerpVectors(p.prevPos, p.pos, alpha);
     this.planeMesh.rotation.z = p.prevRoll + (p.roll - p.prevRoll) * alpha;
     this.planeMesh.rotation.y = (-p.vx / 48) * 0.16;
+    this.props[0].rotation.z = this.time * 27;
+    this.props[1].rotation.z = -this.time * 27;
     this.planeMesh.visible =
       this.state === 'playing' && (p.invuln <= 0 || Math.floor(this.time * 14) % 2 === 0);
 

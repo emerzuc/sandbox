@@ -8,9 +8,9 @@
  *
  *   - The land is painted in *bands* — strata, not dunes. Rock is layered,
  *     flat ground is green, and the river is the only smooth thing in frame.
- *   - Every machine has a hue of its own and an eye that glows. You name the
+ *   - Every type of machine has a hue of its own and a lit window or lamp. You name the
  *     threat by its colour before you can make out its shape.
- *   - The Martim is cream and turquoise, and nothing hostile wears either.
+ *   - The player's plane is cream and turquoise, and nothing hostile wears either.
  *
  * PALETTE and ATMOSPHERE below are the tableland of stretches 1-2. The BIOMES
  * table re-colours a subset of them further upriver; consumers that travel
@@ -53,28 +53,28 @@ export const PALETTE = {
   sand: 0xe6c793,
   grass: 0x7f9440,
 
-  // --- The Martim ---
+  // --- The player ---
   planeBody: 0xd9ccb2,
   planeWing: 0x14b8b0,
   planeAccent: 0xf08a2c,
-  planeBeak: 0x23272c,
+  planeGlass: 0x23303a,
 
-  // --- The machines: one hue per species ---
-  foeCaiman: 0xe8502c,
-  foeDragonfly: 0xb44ad6,
-  foeWasp: 0xffc21a,
-  foePuffer: 0xff6f9a,
-  foeCrab: 0xd2263c,
-  foeBone: 0xf0e2c4,
+  // --- The blockade: one hue per type of machine ---
+  foeBoat: 0xe8502c,
+  foeHeli: 0xa050d8,
+  foeJet: 0xffc21a,
+  foeBalloon: 0xff6f9a,
+  foeBattery: 0xd2263c,
+  foePale: 0xe4ddd0,
   foeDark: 0x33303a,
-  foeEye: 0xffe45c,
+  foeLamp: 0xffe45c,
   hostileBody: 0x6d6470,
 
-  // --- Water lilies: nectar. The gold is for the flower's heart only. ---
-  lilyPad: 0x3fae4e,
-  lilyRim: 0xa8dc5a,
-  lilyPetal: 0xffd9e8,
-  lilyHeart: 0xffc84a,
+  // --- Fuel rafts. Green on the water always means fuel. ---
+  raftDeck: 0x2f9a58,
+  raftTrim: 0xa8dc5a,
+  raftTank: 0xc9d2ba,
+  raftLamp: 0xffc84a,
 
   // --- Floodgates ---
   gateSteel: 0x6f94a4,

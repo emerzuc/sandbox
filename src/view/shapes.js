@@ -6,20 +6,20 @@ import { guardFlatNormals } from './shaderGuards.js';
 /**
  * The cast, built in code from lofted cross-sections and extruded planforms.
  *
- *   Martim      the player: a kingfisher — dagger beak, crest, feathered wings
- *   Jacaré      river barge with a caiman's jaw and back plates   (kind 'ship')
- *   Libélula    four-winged dragonfly drone that shoots           (kind 'heli')
- *   Vespa       striped wasp that dives straight down the river   (kind 'jet')
- *   Baiacu      spiked puffer moored in mid-air                   (kind 'balloon')
- *   Caranguejo  crab dug into the bank, one claw is a cannon      (kind 'tank')
- *   Comporta    steel floodgate across the whole river            (kind 'bridge')
- *   Vitória-régia  four giant lily pads of nectar                 (kind 'fuel')
+ *   Hidroavião  the player: twin-engined flying boat, high wing, two floats
+ *   Lancha      river gunboat: raked wheelhouse, deck gun      (kind 'ship')
+ *   Helicóptero coaxial gunship, no tail rotor, twin fins      (kind 'heli')
+ *   Caça        forward-swept interceptor, single intake       (kind 'jet')
+ *   Aeróstato   moored balloon with a sensor ring and a cable  (kind 'balloon')
+ *   Bateria     armoured dome with a twin-rail gun             (kind 'tank')
+ *   Comporta    steel floodgate across the whole river         (kind 'bridge')
+ *   Balsas      four moored fuel rafts                         (kind 'fuel')
  *
  * Rules:
  *
  *   - Silhouette first, then hue. At 200 units and 80 units/s of closing speed
  *     that is all anyone can resolve. Every machine has an outline and a colour
- *     no other one has, and an eye that glows.
+ *     no other one has, and a lit window or lamp.
  *   - Nothing on a hostile reaches past its collision radius.
  *   - One template per kind, built once and cloned, so geometry and materials
  *     are shared; `assemble()` merges every part that shares a material.
@@ -63,22 +63,22 @@ export const MAT = {
   player: std(PALETTE.planeBody),
   playerWing: std(PALETTE.planeWing),
   playerAccent: std(PALETTE.planeAccent),
-  playerBeak: std(PALETTE.planeBeak, { roughness: 0.3, metalness: 0.4 }),
+  playerGlass: std(PALETTE.planeGlass, { roughness: 0.15, metalness: 0.5 }),
+  prop: new THREE.MeshBasicMaterial({ color: PALETTE.planeBody, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide }),
 
-  caiman: signal(PALETTE.foeCaiman),
-  dragonfly: signal(PALETTE.foeDragonfly),
-  dragonflyWing: signal(PALETTE.foeDragonfly, { transparent: true, opacity: 0.55, side: THREE.DoubleSide }),
-  wasp: signal(PALETTE.foeWasp),
-  puffer: signal(PALETTE.foePuffer),
-  crab: signal(PALETTE.foeCrab),
-  bone: signal(PALETTE.foeBone),
+  boat: signal(PALETTE.foeBoat),
+  heli: signal(PALETTE.foeHeli),
+  jet: signal(PALETTE.foeJet),
+  balloon: signal(PALETTE.foeBalloon),
+  battery: signal(PALETTE.foeBattery),
+  pale: signal(PALETTE.foePale),
   dark: std(PALETTE.foeDark),
-  eye: glow(PALETTE.foeEye, 1.05),
+  lamp: glow(PALETTE.foeLamp, 0.8),
 
-  pad: signal(PALETTE.lilyPad, { roughness: 0.7 }),
-  padRim: signal(PALETTE.lilyRim, { roughness: 0.6 }),
-  petal: signal(PALETTE.lilyPetal, { roughness: 0.6 }),
-  heart: glow(PALETTE.lilyHeart, 1.7),
+  raft: signal(PALETTE.raftDeck, { roughness: 0.7 }),
+  raftTrim: signal(PALETTE.raftTrim, { roughness: 0.6 }),
+  raftTank: std(PALETTE.raftTank),
+  raftLamp: glow(PALETTE.raftLamp, 1.15),
 
   gate: signal(PALETTE.gateSteel, { roughness: 0.55 }),
   gateRib: std(PALETTE.gateRib),
@@ -237,205 +237,174 @@ export const DEBRIS_GEO = (() => {
   return g;
 })();
 
-// ------------------------------------------------------------------ Martim
+// ------------------------------------------------------------------ player
 
 /**
- * The player, beak on +Z. From the chase camera the read is planform and back:
- * broad turquoise wings ending in three separate feathers, a cream body, an
- * orange tail, and the long dark beak that says which way is forward.
+ * The player: a twin-engined flying boat, nose on +Z. From the chase camera the
+ * read is planform: one long straight wing with orange tips, two engine
+ * nacelles ahead of it, a float under each, and a low tail well clear of the wing.
  */
 function buildPlane() {
   const half = SCALE.planeWingspan / 2;
-  const BODY = [[1, 0], [0.74, 0.62], [0, 0.95], [-0.74, 0.62], [-1, 0], [-0.7, -0.7], [0, -0.92], [0.7, -0.7]];
-
-  const body = loft(BODY, [
-    sec(-4.6, 0.3, 0.3, 0.1), sec(-3.0, 0.85, 0.75, 0.05), sec(-0.6, 1.25, 1.1, 0),
-    sec(1.6, 1.2, 1.1, 0.05), sec(2.6, 0.95, 0.95, 0.15),
-  ]);
-  // Head: a touch proud of the body, the way a kingfisher's is.
-  const head = loft(BODY, [sec(2.3, 0.95, 0.95, 0.2), sec(3.1, 1.12, 1.1, 0.3), sec(4.2, 0.8, 0.78, 0.2), sec(4.8, 0.36, 0.32, 0.05)]);
-  const beak = loft(HEX, [sec(4.6, 0.42, 0.36, 0.05), sec(6.2, 0.3, 0.26, 0.05), sec(9.2, 0.04, 0.04, 0)]);
-
-  // Crest: three blades swept back off the crown.
-  const crest = [0, 1, 2].map((i) =>
-    upright([[0, 3.4 - i], [0.9 - i * 0.12, 2.0 - i * 1.15], [0, 1.9 - i * 0.9]], 0.3).translate(0, 1.0 - i * 0.08, 0));
-
-  const wing = [[0.9, 2.3], [2.6, 2.5], [4.6, 1.5], [4.6, -1.3], [2.4, -2.1], [0.9, -2.2]];
-  const feathers = [
-    [[4.5, 1.5], [half, 0.9], [half, 0.4], [4.5, 0.55]],
-    [[4.5, 0.4], [half - 0.25, -0.35], [half - 0.3, -0.85], [4.5, -0.45]],
-    [[4.5, -0.6], [half - 0.9, -1.5], [half - 1.1, -1.95], [4.4, -1.35]],
-  ];
-  // The pale bar across the wing is what keeps turquoise off blue water.
-  const bar = [[1.2, 0.5], [4.7, 0.1], [4.7, -0.5], [1.2, -0.35]];
-  const both = (pts, t, y) => [slab(pts, t).translate(0, y, 0), slab(mirrorX(pts), t).translate(0, y, 0)];
-
-  const tail = [[0.1, -3.6], [1.7, -6.0], [0.9, -6.1], [0.1, -4.9]];
-  const pupil = (sx) => tube(0.2, 0.2, 0.12, 8).rotateZ(Math.PI / 2).translate(sx * 1.0, 0.55, 3.5);
-
-  return assemble([
-    [MAT.player, body],
-    [MAT.playerWing, head],
-    ...crest.map((g) => [MAT.playerWing, g]),
-    ...both(wing, 0.4, 0.05).map((g) => [MAT.playerWing, g]),
-    ...feathers.flatMap((p) => both(p, 0.26, 0.05)).map((g) => [MAT.playerAccent, g]),
-    ...both(bar, 0.12, 0.3).map((g) => [MAT.player, g]),
-    ...both(tail, 0.28, 0.1).map((g) => [MAT.playerAccent, g]),
-    [MAT.playerBeak, beak], [MAT.playerBeak, pupil(1)], [MAT.playerBeak, pupil(-1)],
-  ]);
-}
-
-// ---------------------------------------------------------------- machines
-
-/** Jacaré. Sails beam-on, so the read is the side view: long jaw with teeth,
- *  saw-tooth back, tail. Head on +Z. */
-function buildCaiman() {
-  const HULL = [[-1, 0.7], [-1.1, 0], [-0.5, -1], [0.5, -1], [1.1, 0], [1, 0.7]];
+  // Boat hull: flat keel, round back.
+  const HULL = [[1, 0.05], [0.72, 0.68], [0, 0.95], [-0.72, 0.68], [-1, 0.05], [-0.62, -0.7], [0, -0.98], [0.62, -0.7]];
   const hull = loft(HULL, [
-    sec(-6.6, 0.35, 0.7, 0.5), sec(-4.4, 1.5, 1.5, 0.3), sec(-1.6, 2.6, 2.1, 0.2),
-    sec(1.2, 2.5, 2.0, 0.2), sec(2.6, 1.8, 1.5, 0.3),
+    sec(-5.4, 0.3, 0.32, 0.55), sec(-3.2, 0.6, 0.62, 0.25), sec(-0.8, 1.0, 1.0, 0),
+    sec(2.4, 1.05, 1.02, 0), sec(4.2, 0.86, 0.8, 0),
   ]);
-  const lower = loft(HULL, [sec(2.2, 1.7, 0.8, 0.2), sec(6.0, 1.2, 0.5, 0.2), sec(6.9, 0.6, 0.35, 0.3)]);
-  // The upper jaw stands open, so the mouth is a wedge of dark with teeth in it.
-  const upper = loft(HULL, [sec(0, 1.8, 0.9, 0.3), sec(3.4, 1.25, 0.55, 0.2), sec(4.6, 0.7, 0.4, 0.2)])
-    .rotateX(-0.3).translate(0, 1.7, 2.2);
-  const teeth = [];
-  for (let i = 0; i < 4; i++) {
-    for (const sx of [-1, 1]) {
-      teeth.push(loft(HEX, [sec(0, 0.28), sec(0.95, 0.02)]).rotateX(-Math.PI / 2).translate(sx * (1.35 - i * 0.18), 0.5, 3.2 + i * 1.0));
-    }
-  }
-  const plates = [];
-  for (let i = 0; i < 5; i++) {
-    const h = 2.4 - Math.abs(i - 2) * 0.45;
-    plates.push(upright([[0, 1.0], [h, -0.3], [0, -0.9]], 0.6).translate(0, 1.35, 1.0 - i * 1.55));
-  }
-  const brow = (sx) => box(0.9, 0.9, 1.1).translate(sx * 1.05, 2.75, 2.5);
-  const eye = (sx) => new THREE.IcosahedronGeometry(0.55, 1).translate(sx * 1.25, 3.1, 2.85);
-  return assemble([
-    [MAT.caiman, hull], [MAT.caiman, upper], [MAT.caiman, brow(1)], [MAT.caiman, brow(-1)],
-    [MAT.dark, lower],
-    ...plates.map((g) => [MAT.bone, g]), ...teeth.map((g) => [MAT.bone, g]),
-    [MAT.eye, eye(1)], [MAT.eye, eye(-1)],
-  ]);
-}
+  const nose = loft(HULL, [sec(4.2, 0.86, 0.8, 0), sec(5.6, 0.5, 0.46, -0.05), sec(6.2, 0.12, 0.12, -0.08)]);
+  const cockpit = loft(HEX, [sec(1.7, 0.5, 0.3, 0.8), sec(2.6, 0.72, 0.52, 0.85), sec(3.7, 0.6, 0.3, 0.72)]);
+  const stripe = slab([[0.2, 1.4], [0.2, -4.6], [-0.2, -4.6], [-0.2, 1.4]], 0.22).translate(0, 1.0, 0);
 
-/** Libélula. Faces -Z, toward the player: two huge eyes, four long wings, a
- *  thin segmented tail. The wings are a separate mesh because they beat. */
-function buildDragonfly() {
-  const thorax = loft(OCT, [sec(-1.6, 0.8, 0.8, 0.1), sec(-0.4, 1.35, 1.3, 0.1), sec(1.0, 1.1, 1.1, 0.1), sec(1.8, 0.5, 0.5, 0.1)]);
-  const segs = [];
-  for (let i = 0; i < 4; i++) {
-    const z = 1.6 + i * 0.78;
-    segs.push(loft(HEX, [sec(z, 0.42 - i * 0.05), sec(z + 0.35, 0.52 - i * 0.05), sec(z + 0.7, 0.36 - i * 0.05)]).translate(0, 0.1 + i * 0.1, 0));
+  const both = (pts, t, y) => [slab(pts, t).translate(0, y, 0), slab(mirrorX(pts), t).translate(0, y, 0)];
+  const wing = [[0, 1.5], [5.3, 1.1], [5.3, -0.9], [0, -1.3]];
+  const tip = [[5.3, 1.1], [half - 0.2, 0.75], [half, 0.2], [half - 0.1, -0.7], [5.3, -0.9]];
+  const flap = [[1.0, -1.0], [5.0, -0.75], [5.0, -1.15], [1.0, -1.55]];
+  const tail = [[0, -4.6], [2.3, -5.1], [2.4, -6.0], [0, -6.1]];
+  const fin = upright([[0.2, -3.4], [2.5, -4.9], [2.5, -5.9], [0.2, -5.5]], 0.28).translate(0, 0.6, 0);
+
+  const parts = [
+    [MAT.player, hull], [MAT.playerAccent, nose], [MAT.playerGlass, cockpit], [MAT.playerWing, stripe],
+    ...both(wing, 0.36, 1.05).map((g) => [MAT.playerWing, g]),
+    ...both(tip, 0.3, 1.05).map((g) => [MAT.playerAccent, g]),
+    ...both(flap, 0.16, 1.05).map((g) => [MAT.player, g]),
+    ...both(tail, 0.26, 0.75).map((g) => [MAT.playerWing, g]),
+    [MAT.playerAccent, fin],
+  ];
+  for (const sx of [-1, 1]) {
+    parts.push([MAT.player, loft(OCT, [sec(-1.4, 0.2), sec(-0.4, 0.55), sec(1.9, 0.6), sec(2.5, 0.42)]).translate(sx * 2.7, 1.15, 0)]);
+    parts.push([MAT.playerGlass, loft(OCT, [sec(2.5, 0.3), sec(3.1, 0.05)]).translate(sx * 2.7, 1.15, 0)]);
+    parts.push([MAT.player, loft(HULL, [sec(-1.6, 0.1, 0.1, 0.2), sec(-0.6, 0.36, 0.4), sec(1.0, 0.36, 0.4), sec(1.9, 0.08, 0.1, 0.15)]).translate(sx * 5.0, -0.55, 0)]);
+    parts.push([MAT.playerGlass, box(0.16, 1.3, 0.5).translate(sx * 5.0, 0.35, 0.1)]);
   }
-  const eye = (sx) => new THREE.IcosahedronGeometry(0.85, 1).translate(sx * 0.8, 0.35, -1.9);
-  const gun = tube(0.24, 0.32, 1.7, 6).rotateX(Math.PI / 2).translate(0, -0.85, -1.7);
-  const g = assemble([
-    [MAT.dragonfly, thorax],
-    ...segs.map((q, i) => [i % 2 ? MAT.dark : MAT.dragonfly, q]),
-    [MAT.eye, eye(1)], [MAT.eye, eye(-1)], [MAT.dark, gun],
-  ]);
-  const vein = (z0, sweep) => [[0.5, z0 + 0.3], [4.4, z0 + sweep + 0.75], [4.6, z0 + sweep], [4.1, z0 + sweep - 0.6], [0.5, z0 - 0.35]];
-  // Raised toward the tips, so scaling Y through zero beats them.
-  const lift = (geo, sx) => geo.rotateZ(sx * 0.32);
-  const wings = new THREE.Mesh(mergeAll([
-    lift(slab(vein(-0.4, -1.1), 0.1), 1), lift(slab(mirrorX(vein(-0.4, -1.1)), 0.1), -1),
-    lift(slab(vein(0.8, 0.9), 0.1), 1), lift(slab(mirrorX(vein(0.8, 0.9)), 0.1), -1),
-  ]), MAT.dragonflyWing);
-  wings.name = 'wings';
-  wings.position.set(0, 1.2, 0);
-  g.add(wings);
+  const g = assemble(parts);
+
+  // Spinning discs, driven by name from Game.render.
+  for (const sx of [-1, 1]) {
+    const prop = new THREE.Mesh(new THREE.CircleGeometry(1.35, 14), MAT.prop);
+    prop.add(new THREE.Mesh(mergeAll([box(2.6, 0.2, 0.08), box(0.2, 2.6, 0.08)]), MAT.playerGlass));
+    prop.name = sx > 0 ? 'propL' : 'propR';
+    prop.position.set(sx * 2.7, 1.15, 2.75);
+    g.add(prop);
+  }
   return g;
 }
 
-/** Vespa. Dives at the player head first (-Z): narrow waist, striped abdomen
- *  ending in a sting, wings swept into a V. */
-function buildWasp() {
-  const head = loft(OCT, [sec(-4.2, 0.5, 0.45), sec(-3.4, 1.05, 0.95), sec(-2.5, 0.7, 0.7)]);
-  const thorax = loft(OCT, [sec(-2.5, 0.7, 0.7), sec(-1.4, 1.2, 1.1), sec(-0.3, 0.5, 0.5)]);
-  const bands = [];
-  const R = [0.45, 1.15, 1.4, 1.25, 0.9, 0.1];
-  for (let i = 0; i < 5; i++) bands.push(loft(OCT, [sec(-0.3 + i * 0.86, R[i]), sec(0.56 + i * 0.86, R[i + 1])]));
-  const wing = [[0.6, -1.6], [4.2, 1.6], [4.0, 2.7], [2.6, 2.3], [0.6, -0.2]];
-  const eye = (sx) => new THREE.IcosahedronGeometry(0.5, 1).translate(sx * 0.75, 0.3, -3.6);
-  const feeler = (sx) => slab([[sx * 0.2, -4.0], [sx * 1.3, -4.3], [sx * 1.25, -4.05], [sx * 0.25, -3.7]], 0.14).translate(0, 0.5, 0);
+// ---------------------------------------------------------------- hostiles
+
+/** Lancha. Sails beam-on, so the read is the side view: raked bow, stepped
+ *  wheelhouse with a lit band of windows, gun forward, crane arch aft. */
+function buildBoat() {
+  const HULL = [[-1, 1], [-1.05, 0.3], [-0.5, -0.9], [0.5, -0.9], [1.05, 0.3], [1, 1]];
+  const hull = loft(HULL, [
+    sec(-6.2, 2.2, 1.6, 0.2), sec(-2.0, 2.6, 1.8, 0.1), sec(2.4, 2.4, 1.8, 0.15),
+    sec(5.2, 1.3, 1.9, 0.5), sec(7.0, 0.08, 1.6, 1.0),
+  ]);
+  const waist = loft(HULL, [sec(-6.0, 2.3, 0.3, 1.45), sec(2.4, 2.5, 0.3, 1.5), sec(5.2, 1.4, 0.3, 1.9)]);
+  // Wheelhouse in profile: raked windscreen toward the bow.
+  const cabin = upright([[0, 1.7], [2.1, 0.7], [2.1, -2.6], [0, -3.0]], 3.4).translate(0, 1.7, 0);
+  const glass = upright([[1.15, 1.3], [1.85, 0.95], [1.85, -2.4], [1.15, -2.4]], 3.55).translate(0, 1.7, 0);
+  const roof = box(3.8, 0.3, 3.9).translate(0, 3.95, -0.95);
+  const mast = box(0.24, 1.9, 0.24).translate(0, 5.0, -1.4);
+  const dish = loft(OCT, [sec(0, 0.3), sec(0.4, 0.95)]).translate(0, 5.5, -1.2);
+  const mount = tube(0.8, 1.0, 0.8, 8).translate(0, 2.3, 3.6);
+  const gun = tube(0.18, 0.22, 2.6, 6).rotateX(Math.PI / 2).translate(0, 2.8, 4.7);
+  const archs = [box(0.3, 2.2, 0.3).translate(1.6, 2.8, -4.8), box(0.3, 2.2, 0.3).translate(-1.6, 2.8, -4.8), box(3.5, 0.3, 0.3).translate(0, 3.9, -4.8)];
   return assemble([
-    [MAT.wasp, head], [MAT.dark, thorax],
-    ...bands.map((b, i) => [i % 2 ? MAT.dark : MAT.wasp, b]),
-    [MAT.bone, slab(wing, 0.16).translate(0, 0.7, 0)], [MAT.bone, slab(mirrorX(wing), 0.16).translate(0, 0.7, 0)],
-    [MAT.dark, feeler(1)], [MAT.dark, feeler(-1)],
-    [MAT.eye, eye(1)], [MAT.eye, eye(-1)],
+    [MAT.boat, hull], [MAT.boat, roof], [MAT.pale, waist], [MAT.pale, cabin], [MAT.lamp, glass],
+    [MAT.dark, mast], [MAT.pale, dish], [MAT.dark, mount], [MAT.dark, gun], ...archs.map((g) => [MAT.dark, g]),
   ]);
 }
 
-/** Baiacu. A ball of spikes on a chain: the outline says "do not touch". */
-function buildPuffer() {
-  const ball = new THREE.IcosahedronGeometry(3.3, 2);
-  const belly = loft(OCT, [sec(0, 2.6), sec(0.9, 1.7), sec(1.3, 0.3)]).rotateX(Math.PI / 2).translate(0, -2.15, 0);
-  const spikes = [];
-  const dir = new THREE.Vector3();
-  const up = new THREE.Vector3(0, 0, 1);
-  const q = new THREE.Quaternion();
-  const N = 22;
-  for (let i = 0; i < N; i++) {
-    const y = 1 - (2 * (i + 0.5)) / N;
-    const a = i * 2.39996;
-    const r = Math.sqrt(1 - y * y);
-    dir.set(Math.cos(a) * r, y, Math.sin(a) * r);
-    // The face stays clear: eyes and mouth look at the player, on -Z.
-    if (dir.z < -0.72 && Math.abs(dir.y) < 0.7) continue;
-    spikes.push(loft(HEX, [sec(3.0, 0.5), sec(5.0, 0.02)]).applyQuaternion(q.setFromUnitVectors(up, dir)));
-  }
-  const eye = (sx) => new THREE.IcosahedronGeometry(0.72, 1).translate(sx * 1.35, 0.9, -2.75);
-  const mouth = tube(0.62, 0.62, 0.7, 8).rotateX(Math.PI / 2).translate(0, -0.45, -3.2);
-  const fin = [[3.0, 0.9], [4.7, 1.6], [4.7, -0.6], [3.0, -0.6]];
-  const chain = [];
-  for (let i = 0; i < 5; i++) chain.push(box(i % 2 ? 0.16 : 0.42, 0.7, i % 2 ? 0.42 : 0.16).translate(0, -4.1 - i * 0.78, 0));
+/** Helicóptero. Faces -Z, toward the player. Two rotors on one mast, so it has
+ *  no tail rotor: a short boom ending in a pair of fins. */
+function buildHeli() {
+  const cabin = loft(OCT, [sec(-3.0, 0.35, 0.4, -0.3), sec(-2.1, 1.05, 1.0, -0.1), sec(-0.4, 1.4, 1.35, 0), sec(1.2, 1.1, 1.1, 0.15), sec(2.0, 0.5, 0.5, 0.35)]);
+  const glass = loft(OCT, [sec(-2.95, 0.4, 0.3, 0.25), sec(-2.0, 0.95, 0.55, 0.5), sec(-0.9, 1.0, 0.5, 0.85)]);
+  const boom = loft(HEX, [sec(1.4, 0.55, 0.5, 0.35), sec(4.4, 0.24, 0.24, 0.5)]);
+  const tail = box(3.2, 0.18, 0.8).translate(0, 0.5, 4.0);
+  const fins = [1, -1].map((sx) => upright([[-0.7, 3.5], [1.3, 3.9], [1.3, 4.7], [-0.7, 4.5]], 0.2).translate(sx * 1.6, 0.5, 0));
+  const pods = [1, -1].map((sx) => tube(0.4, 0.4, 1.9, 8).rotateX(Math.PI / 2).translate(sx * 2.0, -0.35, -0.2));
+  const stubs = box(4.0, 0.22, 0.9).translate(0, -0.1, -0.1);
+  const skids = [1, -1].map((sx) => box(0.22, 0.22, 3.8).translate(sx * 1.15, -1.9, -0.3));
+  const legs = [1, -1].map((sx) => box(0.18, 0.9, 0.18).translate(sx * 1.05, -1.45, -0.3));
+  const gun = tube(0.2, 0.26, 1.5, 6).rotateX(Math.PI / 2).translate(0, -0.9, -2.0);
+  const mast = tube(0.2, 0.34, 1.7, 6).translate(0, 2.0, -0.2);
+  const g = assemble([
+    [MAT.heli, cabin], [MAT.heli, boom], [MAT.heli, tail], [MAT.lamp, glass],
+    ...fins.map((q) => [MAT.pale, q]), ...pods.map((q) => [MAT.pale, q]),
+    ...[stubs, gun, mast, ...skids, ...legs].map((q) => [MAT.dark, q]),
+  ]);
+  const blade = [[4.6, 0.32], [4.6, -0.32], [0.3, -0.24], [0.3, 0.24]];
+  const disc = (y, turn) => [0, 1, 2].map((i) => slab(blade, 0.1).rotateY(turn + (i * Math.PI * 2) / 3).translate(0, y, 0));
+  const rotor = new THREE.Mesh(mergeAll([...disc(0, 0), ...disc(0.7, Math.PI / 3)]), MAT.pale);
+  rotor.name = 'rotor';
+  rotor.position.set(0, 2.1, -0.2);
+  g.add(rotor);
+  return g;
+}
+
+/** Caça. Nose on -Z, because it flies at the player. Wings swept *forward*,
+ *  one intake on the back, one tall fin: an arrow no other shape here makes. */
+function buildJet() {
+  const body = loft(OCT, [sec(-4.4, 0.12), sec(-3.0, 0.6, 0.55), sec(-0.8, 0.95, 0.85), sec(2.2, 0.95, 0.85), sec(3.8, 0.62, 0.6)]);
+  const canopy = loft(HEX, [sec(-2.9, 0.15, 0.1, 0.5), sec(-1.9, 0.42, 0.36, 0.6), sec(-0.7, 0.38, 0.25, 0.75)]);
+  const intake = loft(HEX, [sec(-0.5, 0.6, 0.45, 1.0), sec(1.0, 0.65, 0.5, 0.95), sec(3.2, 0.3, 0.25, 0.7)]);
+  const wing = [[0.7, 2.6], [4.3, -0.7], [4.3, -1.6], [3.6, -1.3], [0.7, 0.3]];
+  const band = [[2.6, 0.9], [3.3, 0.25], [3.3, -1.0], [2.6, -0.65]];
+  const nozzle = tube(0.62, 0.5, 0.7, 8).rotateX(Math.PI / 2).translate(0, 0, 4.0);
+  const both = (p, t, y) => [slab(p, t).translate(0, y, 0), slab(mirrorX(p), t).translate(0, y, 0)];
+  const fin = upright([[0.5, 1.8], [2.6, 3.4], [2.6, 4.2], [0.5, 3.8]], 0.24);
   return assemble([
-    [MAT.puffer, ball], [MAT.bone, belly], ...spikes.map((g) => [MAT.bone, g]),
-    [MAT.puffer, slab(fin, 0.2)], [MAT.puffer, slab(mirrorX(fin), 0.2)],
-    [MAT.eye, eye(1)], [MAT.eye, eye(-1)], [MAT.dark, mouth],
-    ...chain.map((g) => [MAT.dark, g]),
+    [MAT.jet, body], ...both(wing, 0.28, 0.05).map((g) => [MAT.jet, g]), [MAT.jet, fin],
+    ...both(band, 0.34, 0.05).map((g) => [MAT.dark, g]), [MAT.dark, intake], [MAT.dark, nozzle], [MAT.lamp, canopy],
+  ]);
+}
+
+/** Aeróstato. A round balloon girdled by a sensor ring, moored by a cable to
+ *  a buoy: fixed here, so go round it or shoot it. Origin at its centre. */
+function buildBalloon() {
+  const bag = new THREE.IcosahedronGeometry(3.7, 2).scale(1, 1.08, 1).translate(0, 0.5, 0);
+  const ring = new THREE.TorusGeometry(4.2, 0.36, 6, 20).rotateX(Math.PI / 2).translate(0, 0.2, 0);
+  const lamps = [];
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 + Math.PI / 6;
+    lamps.push(box(0.6, 0.6, 0.6).translate(Math.cos(a) * 4.5, 0.2, Math.sin(a) * 4.5));
+  }
+  const cap = loft(OCT, [sec(0, 1.7), sec(0.5, 0.9)]).rotateX(-Math.PI / 2).translate(0, 4.1, 0);
+  const pod = loft(HEX, [sec(-1.1, 0.5), sec(-0.6, 0.85), sec(0.6, 0.85), sec(1.1, 0.5)]).translate(0, -3.9, 0);
+  const cable = tube(0.12, 0.12, 3.4, 4).translate(0, -6.0, 0);
+  const buoy = tube(0.7, 1.2, 0.9, 8).translate(0, -7.5, 0);
+  return assemble([
+    [MAT.balloon, bag], [MAT.pale, cap], [MAT.dark, ring], ...lamps.map((q) => [MAT.lamp, q]),
+    [MAT.dark, pod], [MAT.dark, cable], [MAT.balloon, buoy],
   ]);
 }
 
 /**
- * Caranguejo. Faces +Z; the sim yaws it straight across the river. The cannon
- * claw is the group named 'turret', slewed toward the player, and its glowing
- * muzzle is the one bright point on the model: the player has to *see* it come
- * round. Sits on y = 0; the plinth runs well below so no slope leaves it hanging.
+ * Bateria. Faces +Z; the sim yaws it straight across the river. The gun house
+ * is the group named 'turret', slewed toward the player, with lit muzzles: the
+ * player has to *see* it come round. Sits on y = 0; the plinth runs well below
+ * so no slope leaves it hanging.
  */
-function buildCrab() {
-  const shell = loft(OCT, [sec(0, 3.6, 2.9), sec(0.9, 4.1, 3.3), sec(1.7, 3.2, 2.6), sec(2.2, 1.6, 1.3)])
-    .rotateX(-Math.PI / 2).translate(0, 0.7, -0.6);
-  const legs = [];
-  for (const sx of [-1, 1]) {
-    for (let i = 0; i < 3; i++) {
-      const z = -2.2 + i * 1.5;
-      legs.push(upright([[0, 0.3], [0, -0.3], [2.3, -0.2], [2.3, 0.2]], 0.5).rotateZ(sx * 0.9).translate(sx * 5.3, 0, z));
-      legs.push(upright([[0, 0.2], [0, -0.2], [2.5, -0.35], [2.5, 0.35]], 0.55).rotateZ(-sx * 1.15).translate(sx * 3.1, 0.6, z));
-    }
-  }
-  const pincer = [
-    slab([[4.2, 1.8], [5.6, 3.4], [5.0, 5.0], [4.5, 3.6], [3.6, 2.6]], 1.0).translate(0, 1.6, 0),
-    slab([[4.0, 1.9], [3.0, 3.6], [3.9, 5.0], [4.1, 3.6]], 0.8).translate(0, 1.6, 0),
-  ];
-  const stalk = (sx) => box(0.24, 1.3, 0.24).translate(sx * 1.0, 3.2, 1.3);
-  const eye = (sx) => new THREE.IcosahedronGeometry(0.5, 1).translate(sx * 1.0, 4.0, 1.3);
-  const plinth = loft(HEX, [sec(0, 6.4, 5.6), sec(5.1, 5.8, 5.0)]).rotateX(-Math.PI / 2).translate(0, -4.9, 0);
-
+function buildBattery() {
+  const stand = (outline, secs) => loft(outline, secs).rotateX(-Math.PI / 2);
+  const plinth = stand(HEX, [sec(0, 6.4, 5.8), sec(5.1, 5.7, 5.1)]).translate(0, -4.9, 0);
+  const drum = stand(OCT, [sec(0, 3.9), sec(1.5, 3.5), sec(2.0, 2.6)]).translate(0, 0.2, 0);
+  const shields = [0, 1, 2, 3, 4].map((i) => box(2.3, 2.2, 0.5).translate(0, 1.2, 4.3).rotateY((i - 2) * 0.55));
+  const radar = [box(0.24, 3.2, 0.24).translate(-3.2, 1.8, -2.6), box(2.2, 1.0, 0.25).translate(-3.2, 3.6, -2.6)];
   const g = assemble([
-    [MAT.crab, shell], ...legs.map((q) => [MAT.crab, q]), ...pincer.map((q) => [MAT.bone, q]),
-    [MAT.dark, stalk(1)], [MAT.dark, stalk(-1)], [MAT.eye, eye(1)], [MAT.eye, eye(-1)],
-    [MAT.stone, plinth],
+    [MAT.stone, plinth], [MAT.dark, drum], ...shields.map((q, i) => [i % 2 ? MAT.pale : MAT.battery, q]),
+    ...radar.map((q) => [MAT.pale, q]),
   ]);
 
-  const mount = loft(OCT, [sec(0, 1.5), sec(0.8, 1.3), sec(1.2, 0.8)]).rotateX(-Math.PI / 2);
-  const arm = loft(OCT, [sec(0.4, 0.8, 0.7, 0.7), sec(2.6, 1.15, 0.95, 0.7), sec(4.2, 0.75, 0.65, 0.7)]);
-  const barrel = tube(0.36, 0.42, 1.6, 8).rotateX(Math.PI / 2).translate(0, 0.72, 4.8);
-  const muzzle = tube(0.5, 0.5, 0.3, 8).rotateX(Math.PI / 2).translate(0, 0.72, 5.5);
-  const turret = assemble([[MAT.crab, arm], [MAT.dark, mount], [MAT.dark, barrel], [MAT.eye, muzzle]]);
+  const dome = stand(OCT, [sec(0, 2.3), sec(0.9, 2.1), sec(1.6, 1.4), sec(1.9, 0.6)]);
+  const rails = [1, -1].map((sx) => box(0.42, 0.5, 4.2).translate(sx * 0.55, 0.72, 3.2));
+  const brace = box(1.8, 0.3, 0.6).translate(0, 0.72, 3.4);
+  const muzzles = [1, -1].map((sx) => box(0.55, 0.6, 0.35).translate(sx * 0.55, 0.72, 5.4));
+  const turret = assemble([
+    [MAT.battery, dome], ...rails.map((q) => [MAT.dark, q]), [MAT.pale, brace], ...muzzles.map((q) => [MAT.lamp, q]),
+  ]);
   turret.name = 'turret';
   turret.position.set(0, 2.2, -0.4);
   g.add(turret);
@@ -445,55 +414,28 @@ function buildCrab() {
 // ------------------------------------------------------------------- river
 
 /**
- * Four giant lily pads, nearest first. Each is a disc with its natural notch
- * and an upturned rim, and a flower whose heart glows: that light is the
- * nectar. A pad that has been shot is gone, and its share with it.
+ * Balsas de combustível: four moored rafts, nearest first. A green deck with a
+ * lime kerb, a tank lying along it, and a lit arrow pointing upriver: fly this
+ * way, over the top. A raft that has been shot is gone, and its fuel with it.
  */
-function buildLilies() {
+function buildRafts() {
   // Must match FUEL_SEGS / FUEL_SEG_LEN / FUEL_HALF_W in game/entities.js.
   const SEGS = 4;
   const LEN = 11;
-  const R = 5.15;
-  const NOTCH = 0.26;
-  const N = 18;
-
   const group = new THREE.Group();
   for (let i = 0; i < SEGS; i++) {
     const zc = (i - (SEGS - 1) / 2) * LEN;
-    const turn = i * 2.1 + 0.6;
-    const arc = (r, k) => {
-      const a = turn + NOTCH + (k / N) * (Math.PI * 2 - 2 * NOTCH);
-      return [Math.cos(a) * r, Math.sin(a) * r];
-    };
-    const outline = [[0, 0]];
-    for (let k = 0; k <= N; k++) outline.push(arc(R, k));
-    const pad = slab(outline, 0.35).translate(0, 0.75, zc);
-    const rim = [];
-    const ribs = [];
-    for (let k = 0; k < N; k++) {
-      const [ax, az] = arc(R, k);
-      const [bx, bz] = arc(R, k + 1);
-      const [cx, cz] = arc(R - 0.45, k + 1);
-      const [dx, dz] = arc(R - 0.45, k);
-      rim.push(slab([[ax, az], [bx, bz], [cx, cz], [dx, dz]], 1.0).translate(0, 1.2, zc));
-      if (k % 3 === 1) {
-        const [ex, ez] = arc(R - 0.5, k);
-        const [fx, fz] = arc(R - 0.5, k + 0.35);
-        ribs.push(slab([[0, 0], [ex, ez], [fx, fz]], 0.12).translate(0, 1.0, zc));
-      }
+    const at = (g) => g.translate(0, 0, zc);
+    const deck = slab([[-5, -3.6], [-3.8, -4.8], [3.8, -4.8], [5, -3.6], [5, 3.6], [3.8, 4.8], [-3.8, 4.8], [-5, 3.6]], 0.9).translate(0, 0.6, 0);
+    const parts = [[MAT.raft, at(deck)]];
+    for (const sx of [-1, 1]) {
+      parts.push([MAT.raftTrim, at(box(0.5, 0.7, 7.2).translate(sx * 4.7, 1.3, 0))]);
+      parts.push([MAT.raftTank, at(loft(OCT, [sec(-3.7, 0.5), sec(-3.1, 1.05), sec(3.1, 1.05), sec(3.7, 0.5)]).translate(sx * 3.0, 1.9, 0))]);
+      parts.push([MAT.raftTrim, at(box(2.3, 0.35, 0.5).translate(sx * 3.0, 2.85, 0))]);
+      // Two bars leaning together: an arrowhead lying on the deck.
+      for (const z of [-1.6, 1.4]) parts.push([MAT.raftLamp, at(slab([[0, z + 1.5], [sx * 1.5, z], [sx * 1.5, z - 0.9], [0, z + 0.6]], 0.2).translate(0, 1.2, 0))]);
     }
-    const petals = [];
-    for (let k = 0; k < 8; k++) {
-      petals.push(
-        loft(HEX, [sec(0.4, 0.3, 0.12), sec(1.5, 0.7, 0.16), sec(2.6, 0.05, 0.05)])
-          .rotateX(-0.55 - (k % 2) * 0.35).rotateY((k / 8) * Math.PI * 2).translate(0, 1.0, zc)
-      );
-    }
-    const heart = new THREE.IcosahedronGeometry(0.95, 1).translate(0, 1.7, zc);
-    const seg = assemble([
-      [MAT.pad, pad], ...rim.map((g) => [MAT.padRim, g]), ...ribs.map((g) => [MAT.padRim, g]),
-      ...petals.map((g) => [MAT.petal, g]), [MAT.heart, heart],
-    ]);
+    const seg = assemble(parts);
     seg.name = `seg${i}`;
     group.add(seg);
   }
@@ -562,12 +504,12 @@ function buildRock() {
 const PLANE = buildPlane();
 
 const TEMPLATES = {
-  ship: buildCaiman(),
-  heli: buildDragonfly(),
-  jet: buildWasp(),
-  tank: buildCrab(),
-  balloon: buildPuffer(),
-  fuel: buildLilies(),
+  ship: buildBoat(),
+  heli: buildHeli(),
+  jet: buildJet(),
+  tank: buildBattery(),
+  balloon: buildBalloon(),
+  fuel: buildRafts(),
   bridge: buildGate(),
   rock: buildRock(),
 };
