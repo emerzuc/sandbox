@@ -1,0 +1,244 @@
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<link rel="icon" href="data:,">
+<title>Rio Acima</title>
+<style>
+  :root { color-scheme: dark; }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; background: #14171a; overflow: hidden; }
+  /* The canvas is the controller on a phone: no scroll, no zoom, no selection,
+     no long-press menu — every gesture belongs to the game. */
+  canvas { display: block; touch-action: none; outline: none; -webkit-tap-highlight-color: transparent; }
+  body { overscroll-behavior: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+
+  #hud {
+    position: fixed; inset: 0; pointer-events: none;
+    font: 600 13px/1.4 "Avenir Next", "Trebuchet MS", "Segoe UI", system-ui, sans-serif;
+    color: #f7efdf; text-shadow: 0 1px 3px rgba(0,0,0,.85);
+    letter-spacing: .04em;
+  }
+  .panel { position: absolute; padding: 14px 18px; }
+  #topleft  { top: 0; left: 0; }
+  #topright { top: 0; right: 0; text-align: right; }
+  #bottom   { left: 0; right: 0; bottom: 0; padding: 18px; display: flex; gap: 22px; align-items: flex-end; }
+
+  .label { font-size: 10px; opacity: .75; letter-spacing: .14em; text-transform: uppercase; }
+  .value { font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; }
+
+  .bar { width: 260px; height: 11px; background: rgba(12,40,48,.45); border-radius: 6px; overflow: hidden; }
+  .bar > i { display: block; height: 100%; width: 100%; background: #ffc84a; transform-origin: left; transition: background .2s; }
+  .bar.warn > i { background: #ffb020; }
+  .bar.crit > i { background: #ff4d4d; }
+
+  #speedbar { width: 120px; }
+  #speedbar > i { background: #2fd6cc; }
+
+  #center {
+    position: absolute; inset: 0; display: grid; place-content: center;
+    text-align: center; gap: 10px;
+  }
+  #center.hidden { display: none; }
+  #center { padding: 0 20px; background: radial-gradient(ellipse at center, rgba(8,10,12,.55), transparent 62%); }
+  #center h1 { font-size: 34px; font-weight: 600; letter-spacing: .06em; text-wrap: balance; }
+  #emblem, #c-tag { display: none; }
+  #center.cover { background: linear-gradient(to bottom, rgba(10,38,46,.72), rgba(10,38,46,.28) 60%, rgba(10,38,46,.6)); }
+  #center.cover #emblem { display: block; width: min(300px, 60vw); margin: 0 auto; }
+  #center.cover #c-tag { display: block; font-size: 17px; }
+  #center.cover h1 { font-size: clamp(44px, 9vw, 92px); font-weight: 900; line-height: 1; letter-spacing: .02em; text-transform: uppercase; }
+  #center.cover #c-sub { margin-top: 14px; color: #ffc84a; font-weight: 800; font-size: 17px; }
+  #center p  { font-size: 14px; opacity: .9; }
+  #center p#c-keys { font-size: 12px; opacity: .6; max-width: 64ch; margin: 0 auto; text-wrap: balance; }
+
+  #stick {
+    position: absolute; left: -48px; top: -48px; width: 96px; height: 96px;
+    border: 1.5px solid rgba(232,234,237,.35); border-radius: 50%;
+    opacity: 0; will-change: transform, opacity;
+  }
+  #knob {
+    position: absolute; left: 30px; top: 30px; width: 34px; height: 34px;
+    border-radius: 50%; background: rgba(232,234,237,.5); will-change: transform;
+  }
+
+  #pauseBtn {
+    position: absolute; top: 10px; left: 50%; margin-left: -22px;
+    width: 44px; height: 44px; padding: 0; border: 0; background: none;
+    color: #e8eaed; opacity: .4; cursor: pointer; pointer-events: auto;
+    font: inherit; font-size: 15px; letter-spacing: .1em;
+  }
+  #pauseBtn:hover, #pauseBtn:focus-visible { opacity: .9; }
+  #pauseBtn:focus-visible { outline: 1.5px solid #e8eaed; outline-offset: -6px; }
+
+  @media (max-width: 640px) {
+    .bar { width: 132px; }
+    #speedbar { width: 64px; }
+    #bottom { gap: 14px; padding: 12px; }
+    #banner { font-size: 20px; }
+    #center h1 { font-size: 26px; }
+  }
+
+  #crosshair {
+    position: absolute; left: 50%; top: 58%; width: 16px; height: 16px;
+    margin: -8px 0 0 -8px; opacity: .45;
+  }
+  #crosshair::before, #crosshair::after {
+    content: ''; position: absolute; background: #e8eaed;
+  }
+  #crosshair::before { left: 7px; top: 0; width: 2px; height: 16px; }
+  #crosshair::after  { top: 7px; left: 0; height: 2px; width: 16px; }
+
+  /* Screen-edge signals. These live at the periphery because that is where the
+     eye is *not* — the horizon and the plane hold the fovea, and a colour
+     change on a small bar in a corner is invisible by construction. */
+  #pulse, #edgeL, #edgeR {
+    position: absolute; inset: 0; opacity: 0; will-change: opacity;
+  }
+  #pulse { box-shadow: inset 0 0 140px 46px rgba(255, 176, 32, .85); }
+  #pulse.red { box-shadow: inset 0 0 160px 60px rgba(255, 64, 64, .95); }
+  #edgeL { background: linear-gradient(to right, rgba(255, 176, 32, .55), transparent 22%); }
+  #edgeR { background: linear-gradient(to left,  rgba(255, 176, 32, .55), transparent 22%); }
+  #edgeL.hit { background: linear-gradient(to right, rgba(255, 80, 60, .8), transparent 26%); }
+  #edgeR.hit { background: linear-gradient(to left,  rgba(255, 80, 60, .8), transparent 26%); }
+
+  .bar.leak > i { animation: leak .32s steps(2, end) infinite; }
+  @keyframes leak { 50% { opacity: .35; } }
+
+  #flash { position: absolute; inset: 0; opacity: 0; background: #dcecff; }
+  #boss { position: absolute; top: 58px; left: 50%; width: min(360px, 60vw); transform: translateX(-50%); text-align: center; opacity: 0; transition: opacity .25s; }
+  #boss .label { opacity: 1; font-size: 12px; margin-bottom: 4px; }
+  #boss .bar { width: 100%; }
+  #bossBar > i { background: #ff5a3c; transition: none; }
+  #combo { position: absolute; left: 18px; top: 122px; opacity: 0; transition: opacity .15s; }
+  #comboX { font-size: 34px; font-weight: 900; line-height: 1; color: #ffc84a; }
+  #combo .bar { width: 78px; height: 6px; margin-top: 4px; }
+  #comboBar > i { transition: none; }
+  #feed { position: absolute; left: 18px; top: 186px; display: grid; gap: 2px; font-size: 15px; font-weight: 800; }
+  .note.combo { color: #ffc84a; }
+  .note.hint { color: #dcecff; }
+
+  #power { position: absolute; right: 18px; top: 62px; font-size: 14px; font-weight: 800; color: #6ff0e4; text-align: right; }
+  #cause { position: absolute; left: 50%; top: 36%; transform: translateX(-50%); width: min(420px, 86vw); opacity: 0;
+    display: grid; gap: 2px; text-align: center; padding: 10px 16px; border-radius: 10px; background: rgba(10,30,38,.72); }
+  #cause b { font-size: 20px; font-weight: 800; }
+  #cause span { font-size: 14px; }
+
+  #c-extra, #dailyBtn { display: none; }
+  .cover #c-extra, .over #c-extra { display: grid; gap: 12px; justify-items: center; margin-top: 8px; }
+  .cover #dailyBtn, .over #dailyBtn { display: block; }
+  .x-cause { display: grid; gap: 2px; font-size: 14px; }
+  .x-cause b { font-size: 17px; color: #ffc84a; }
+  .x-cols { display: flex; flex-wrap: wrap; gap: 10px 40px; justify-content: center; text-align: left; }
+  .x-col { min-width: 220px; }
+  .x-col h2 { font-size: 12px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: #6ff0e4; margin-bottom: 3px; }
+  .x-row { display: flex; justify-content: space-between; gap: 16px; font-size: 14px; }
+  .x-row i { font-style: normal; opacity: .75; }
+  .x-row.me { color: #ffc84a; }
+  #dailyBtn {
+    justify-self: center; margin-top: 6px; min-height: 44px; padding: 0 22px; border: 0; border-radius: 22px;
+    background: #14b8b0; color: #06282c; font: inherit; font-weight: 800; font-size: 15px; cursor: pointer; pointer-events: auto;
+  }
+  #dailyBtn:hover { background: #2fd6cc; }
+  #dailyBtn:focus-visible { outline: 3px solid #ffc84a; outline-offset: 2px; }
+  #center.over { background: rgba(8,24,30,.72); }
+
+  @media (max-width: 640px) {
+    #boss { top: 96px; }
+    #combo { top: 116px; left: 18px; } #comboX { font-size: 26px; }
+    #feed { top: 160px; left: 18px; font-size: 13px; }
+    .x-cols { flex-direction: column; }
+  }
+  /* A phone on its side: height is what is scarce. */
+  @media (max-height: 460px) {
+    #center { gap: 4px; }
+    #center.cover #emblem, #center.cover #c-tag, #center.cover #c-keys { display: none; }
+    #center.cover h1 { font-size: 40px; }
+    #center.cover #c-sub { margin-top: 2px; font-size: 15px; }
+    #center.over h1 { font-size: 24px; }
+    #c-extra { gap: 4px; } .x-row, .x-cause { font-size: 12px; }
+    #dailyBtn { margin-top: 2px; min-height: 40px; }
+    #combo { top: 96px; } #comboX { font-size: 24px; } #feed { top: 140px; font-size: 12px; }
+    #banner { top: 30%; font-size: 24px; } #boss { top: 44px; }
+  }
+  @media (prefers-reduced-motion: reduce) { #flash { display: none; } .value.pop { animation: none; } }
+
+  #banner {
+    position: absolute; left: 0; right: 0; top: 24%; text-align: center;
+    font-size: 32px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; opacity: 0;
+    will-change: opacity;
+  }
+  .value.pop { animation: pop .2s ease-out; }
+  @keyframes pop { from { transform: scale(1.22); } to { transform: scale(1); } }
+
+  #perf {
+    position: absolute; right: 0; bottom: 0; padding: 10px 14px;
+    font-size: 11px; opacity: .4; text-align: right; white-space: pre;
+  }
+</style>
+
+<div id="hud">
+  <div id="flash"></div>
+  <div id="pulse"></div>
+  <div id="edgeL"></div>
+  <div id="edgeR"></div>
+  <div class="panel" id="topleft">
+    <div class="label">Pontos</div>
+    <div class="value" id="score">0</div>
+    <div class="label" id="bestLabel" style="margin-top:6px">Recorde</div>
+    <div class="value" id="best" style="font-size:15px">0</div>
+  </div>
+
+  <div class="panel" id="topright">
+    <div class="label">Aviões</div>
+    <div class="value" id="lives">3</div>
+  </div>
+
+  <div id="boss"><div class="label" id="bossName"></div><div class="bar" id="bossBar"><i></i></div></div>
+  <div id="combo"><span id="comboX">x1</span><div class="bar" id="comboBar"><i></i></div></div>
+  <div id="feed" aria-live="off"></div>
+
+  <div id="power"></div>
+  <div id="cause"></div>
+
+  <div id="crosshair"></div>
+  <div id="banner"></div>
+
+  <div class="panel" id="bottom">
+    <div>
+      <div class="label">Combustível</div>
+      <div class="bar" id="fuelbar"><i></i></div>
+    </div>
+    <div>
+      <div class="label">Velocidade</div>
+      <div class="bar" id="speedbar"><i></i></div>
+    </div>
+    <div>
+      <div class="label">Trecho</div>
+      <div class="value" id="sector" style="font-size:15px">1</div>
+    </div>
+  </div>
+
+  <div id="center">
+    <svg id="emblem" viewBox="0 0 220 120" aria-hidden="true">
+      <circle cx="112" cy="60" r="50" fill="#f08a2c"/>
+      <path d="M62 76q25-9 50 0t50 0v8q-25 9-50 0t-50 0zM74 94q19-7 38 0t38 0v7q-19 7-38 0t-38 0z" fill="#0c3a46"/>
+      <path d="M20 40h180l12 8-12 8H20L8 48z" fill="#14b8b0"/>
+      <path d="M8 48l12-8h16v16H20zM212 48l-12-8h-16v16h16z" fill="#f4ead6"/>
+      <path d="M112 14c11 0 17 13 17 32s-7 34-17 34-17-15-17-34 6-32 17-32z" fill="#f4ead6"/>
+      <path d="M99 34h26l-4-12h-18z" fill="#23303a"/>
+      <circle cx="70" cy="48" r="11" fill="#f4ead6"/><circle cx="154" cy="48" r="11" fill="#f4ead6"/>
+      <path d="M46 45h48v6H46zM130 45h48v6h-48z" fill="#23303a"/>
+    </svg>
+    <h1 id="c-title">Rio Acima</h1>
+    <p id="c-tag">Represaram o rio. Suba a correnteza e abra as comportas.</p>
+    <p id="c-sub"></p>
+    <p id="c-keys"></p>
+    <div id="c-extra"></div>
+    <button id="dailyBtn" type="button">Desafio do dia</button>
+  </div>
+
+  <div id="stick"><div id="knob"></div></div>
+  <button id="pauseBtn" type="button" aria-label="Pausar">II</button>
+
+  <div id="perf"></div>
+</div>
+
+<script type="module" src="/src/main.js"></script>
