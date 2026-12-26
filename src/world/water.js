@@ -395,6 +395,11 @@ export class Water {
   }
 
   /** Rewrite the ring rows the player has advanced into. Nothing is reallocated. */
+  /** The river has changed under us: bake the whole window again. */
+  invalidate() {
+    this._lo = this._hi = Infinity;
+  }
+
   _syncField(playerZ) {
     const lo = Math.floor((playerZ - BEHIND) / DZ);
     const hi = lo + ROWS;

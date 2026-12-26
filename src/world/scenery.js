@@ -460,6 +460,11 @@ export class Scenery {
     if (dirty) this.upload();
   }
 
+  clear() {
+    for (const c of this.chunks.values()) if (c.fall) { this.group.remove(c.fall); c.fall.geometry.dispose(); }
+    this.chunks.clear();
+  }
+
   prime(playerZ, time = 0) {
     this.update(playerZ, time, 64);
   }

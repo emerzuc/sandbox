@@ -100,6 +100,16 @@ check('pushing up opens the throttle', await until('g.player.speed > 100'), `spe
 await touch('touchEnd', 0, 0);
 check('lifting the thumb centres the stick', await until('Math.abs(g.player.vx) < 1'));
 
+// --- settings, crates, and what the player is told --------------------------
+await page.keyboard.press('KeyN');
+check('N turns the music off without touching the rest', await until('rr.audio.music?.enabled === false && !rr.audio.muted'));
+await page.keyboard.press('KeyN');
+await until('rr.audio.music?.enabled === true');
+await rr(`(g.player.invuln = 0, g.die('shot', { by: 'tank' }), 0)`);
+await until(`document.getElementById('cause').style.opacity > 0.5`);
+check('a lost plane says what hit it', /Tiro de bateria/.test(await page.evaluate(() => document.getElementById('cause').textContent)));
+await until(`g.state === 'playing'`);
+
 // --- game over: lockout, then restart ---------------------------------------
 await rr(`(g.player.invuln = 0, g.lives = 1, g.die('test'), 0)`);
 check('last plane ends the game', await until(`g.state === 'gameover'`));
@@ -107,7 +117,18 @@ await page.keyboard.press('Enter');
 await page.waitForTimeout(300);
 check('a restart press inside the lockout is ignored', (await rr('g.state')) === 'gameover');
 check('game-over card is up', /Fim de jogo|Novo recorde/.test(await card()));
+const extra = await page.evaluate(() => document.getElementById('c-extra').textContent);
+check('it shows missions, ranking and the cause', /Missões/.test(extra) && /Melhores voos/.test(extra), extra.slice(0, 60));
+check('the run is in the ranking', (await rr('rr.profile.runs.length')) === 1);
 await until('g.overT > 1.0');
+await page.click('#dailyBtn');
+check('the button flies the day\'s river', await until(`rr.day !== null && rr.mode === 'run' && g.state === 'playing' && g.time > 0.2`, 60000));
+await rr(`(g.player.invuln = 0, g.lives = 1, g.die('test'), 0)`);
+await until(`g.state === 'gameover' && g.overT > 0.2`);
+await page.keyboard.press('KeyH');
+check('H goes back to the everyday river', await until(`rr.day === null && g.state === 'playing' && g.time > 0.2`, 60000));
+await rr(`(g.player.invuln = 0, g.lives = 1, g.die('test'), 0)`);
+await until(`g.state === 'gameover' && g.overT > 1.0`);
 await page.keyboard.press('Enter');
 check('restart works after the lockout', await until(`g.state === 'playing' && g.lives === 3`));
 

@@ -3,6 +3,7 @@ import { noiseBuffer, saturationCurve, HW_MIN, HW_MAX } from './buffers.js';
 import { CanyonReverb } from './reverb.js';
 import { EngineBed } from './engine.js';
 import { Sfx } from './sfx.js';
+import { Music } from './music.js';
 import { mulberry32, fbm1 } from '../core/rng.js';
 import { clamp, clamp01, lerp, damp } from '../core/math.js';
 
@@ -101,6 +102,7 @@ export class Audio {
         const t = this.ctx.currentTime + 0.02;
         this.engine.start(t);
         this.sfx.start(t);
+        this.music.start(t + 0.4);
         // Fade in. Starting a full engine bed at full level on the same frame
         // as the first keypress reads as a glitch, not as an engine.
         this.out.gain.cancelScheduledValues(t);
@@ -124,6 +126,12 @@ export class Audio {
     const t = this.ctx.currentTime;
     this.master.gain.cancelScheduledValues(t);
     this.master.gain.setTargetAtTime(this.muted ? 0 : 1, t, 0.03);
+  }
+
+  /** The band on or off, apart from everything else. */
+  setMusic(on) {
+    this.musicOn = !!on;
+    if (this.music) this.music.enabled = this.musicOn;
   }
 
   /** Pause suspends the whole context: every voice freezes mid-sample. */
@@ -206,6 +214,9 @@ export class Audio {
     this.engine = new EngineBed(ctx, this.bedIn, bed, this.engineVariant);
     this.sfx = new Sfx(ctx, this.dry, this.send, burst, this.rnd);
 
+    this.music = new Music(ctx, this.master, this.send, burst);
+    this.music.enabled = this.musicOn !== false;
+
     this.pBed = new Smoothed(this.bedGain.gain, 0.25, 0.003);
     this.pTilt = new Smoothed(this.bedTilt.frequency, 0.25, 20);
 
@@ -220,6 +231,7 @@ export class Audio {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
     try {
+      this.music.dispose();
       this.sfx.dispose(now);
       this.engine.dispose(now + 0.05);
       this.reverb.dispose();
@@ -305,6 +317,10 @@ export class Audio {
     this.reverb.update(now, this.width, lerp(0.4, 0.24, widthT) + 0.1 * this.lowMix);
     this.reverb.prewarm();
 
+    this.music.update(now, {
+      intensity: +state.intensity || 0, danger: !!state.danger, place: state.place | 0, low: this.lowMix, alive,
+    });
+
     this.sfx.fuel01 = fuel01;
     this.sfx.tick(now, d);
     this.#tension(now, d, simClock, simClock && !!state.beat);
@@ -387,6 +403,7 @@ export class Audio {
         case 'refuel': this.sfx.refuel(now, level); break;
         case 'lowfuel': this.sfx.alarm(now, level); break;
         case 'nearmiss': this.sfx.nearmiss(now, level, pan); break;
+        case 'pickup': this.sfx.pickup(now, level); break;
         case 'scrape': this.sfx.scrape(now, level, pan); break;
         default: break; // an unknown name is the caller's bug, not a crash
       }

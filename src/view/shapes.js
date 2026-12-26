@@ -79,6 +79,8 @@ export const MAT = {
   monitor: signal(PALETTE.foeMonitor),
   airship: signal(PALETTE.foeAirship),
   warn: glow(PALETTE.hostileTracer, 1.7),
+  gift: glow(PALETTE.planeWing, 1.3),
+  bubble: new THREE.MeshBasicMaterial({ color: PALETTE.planeWing, transparent: true, opacity: 0.09, depthWrite: false }),
   soot: std(PALETTE.explosionSmoke, { roughness: 1 }),
   pale: signal(PALETTE.foePale),
   dark: std(PALETTE.foeDark),
@@ -288,6 +290,11 @@ function buildPlane() {
   }
   const g = assemble(parts);
 
+  // Armour, shown while there is any (Game.render).
+  const bubble = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 2).scale(7.4, 3.2, 7), MAT.bubble);
+  bubble.name = 'bubble';
+  g.add(bubble);
+
   // Spinning discs, driven by name from Game.render.
   for (const sx of [-1, 1]) {
     const prop = new THREE.Mesh(new THREE.CircleGeometry(1.35, 14), MAT.prop);
@@ -449,6 +456,22 @@ function buildMine() {
     parts.push([MAT.mine, g], [MAT.warn, tip]);
   }
   return assemble(parts);
+}
+
+/** Supply crate: a lit ring to fly through, with what it holds in the middle. */
+function buildCrate() {
+  const g = new THREE.Group();
+  g.add(...assemble([
+    [MAT.gift, new THREE.TorusGeometry(4.6, 0.3, 6, 24)],
+    ...[0, 1, 2, 3].map((i) => [MAT.pale, box(1.6, 0.9, 0.9).translate(0, 4.6, 0).rotateZ((i * Math.PI) / 2)]),
+  ]).children);
+  const gifts = [
+    [[MAT.playerAccent, box(3.2, 1.2, 1.4)], ...[1, -1].map((sx) => [MAT.dark, tube(0.4, 0.4, 3.6, 8).rotateX(Math.PI / 2).translate(sx * 0.9, 0.2, 0.8)])],
+    [[MAT.playerWing, loft([[0, -2.3], [1.8, -0.6], [1.8, 1.7], [0, 2.2], [-1.8, 1.7], [-1.8, -0.6]], [sec(-0.4), sec(0.4)])], [MAT.pale, box(0.5, 3.2, 1.0)]],
+    [[MAT.raft, tube(1.4, 1.4, 3.4, 10)], [MAT.raftLamp, tube(1.46, 1.46, 0.6, 10)]],
+  ];
+  gifts.forEach((parts, i) => g.add(named(`gift${i}`, assemble(parts))));
+  return g;
 }
 
 const named = (name, group, x = 0, y = 0, z = 0) => { group.name = name; group.position.set(x, y, z); return group; };
@@ -617,6 +640,7 @@ const TEMPLATES = {
   bridge: buildGate(),
   rock: buildRock(),
   drone: buildDrone(),
+  crate: buildCrate(),
   mine: buildMine(),
   monitor: buildMonitor(),
   airship: buildAirship(),

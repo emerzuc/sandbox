@@ -1,5 +1,6 @@
 import { riverCenterX, riverHalfWidth, islandAt } from '../world/river.js';
 import { clamp } from './math.js';
+import { DRONE_WEAVE, DRONE_TURN } from '../game/entities.js';
 
 /**
  * Stands in for the Input interface and flies the river on its own.
@@ -115,7 +116,7 @@ export class Autopilot {
     // full strength regardless — which used to fling the plane into the far bank.
     let bias = 0;
     for (const e of this.game.ents) {
-      if (e.kind === 'fuel' || e.kind === 'bridge' || e.kind === 'airship') continue;
+      if (e.kind === 'fuel' || e.kind === 'bridge' || e.kind === 'airship' || e.kind === 'crate' || e.kind === 'drone') continue;
       const dz = e.pos.z - p.pos.z;
       if (dz < 4 || dz > AVOID_RANGE) continue;
       const dx = e.pos.x - target;
@@ -148,6 +149,14 @@ export class Autopilot {
     // middle one. So instead of pushing, *search*: try a handful of lateral
     // positions and take the one that keeps the most distance from every shell
     // that will meet us, with a slight preference for staying put.
+    // Drones weave as a body, so where one will be when it arrives is known.
+    for (const e of this.game.ents) {
+      if (e.kind !== 'drone') continue;
+      const t = (e.pos.z - p.pos.z) / (p.speed + 34);
+      if (t < 0 || t > 1.8 || n >= this._threat.length) continue;
+      this._open[n] = t > 0.5 ? 1 : 0;
+      this._threat[n++] = e.pos.x + (Math.sin(e.phase + DRONE_TURN * t) - Math.sin(e.phase)) * DRONE_WEAVE;
+    }
     for (const s of this.game.shots) {
       const dz = s.pos.z - p.pos.z;
       if (dz < -40 || dz > 200) continue;

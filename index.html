@@ -47,7 +47,7 @@
   #center.cover h1 { font-size: clamp(44px, 9vw, 92px); font-weight: 900; line-height: 1; letter-spacing: .02em; text-transform: uppercase; }
   #center.cover #c-sub { margin-top: 14px; color: #ffc84a; font-weight: 800; font-size: 17px; }
   #center p  { font-size: 14px; opacity: .9; }
-  #center p#c-keys { font-size: 12px; opacity: .6; max-width: 46ch; margin: 0 auto; text-wrap: balance; }
+  #center p#c-keys { font-size: 12px; opacity: .6; max-width: 64ch; margin: 0 auto; text-wrap: balance; }
 
   #stick {
     position: absolute; left: -48px; top: -48px; width: 96px; height: 96px;
@@ -115,6 +115,51 @@
   .note.combo { color: #ffc84a; }
   .note.hint { color: #dcecff; }
 
+  #power { position: absolute; right: 18px; top: 62px; font-size: 14px; font-weight: 800; color: #6ff0e4; text-align: right; }
+  #cause { position: absolute; left: 50%; top: 36%; transform: translateX(-50%); width: min(420px, 86vw); opacity: 0;
+    display: grid; gap: 2px; text-align: center; padding: 10px 16px; border-radius: 10px; background: rgba(10,30,38,.72); }
+  #cause b { font-size: 20px; font-weight: 800; }
+  #cause span { font-size: 14px; }
+
+  #c-extra, #dailyBtn { display: none; }
+  .cover #c-extra, .over #c-extra { display: grid; gap: 12px; justify-items: center; margin-top: 8px; }
+  .cover #dailyBtn, .over #dailyBtn { display: block; }
+  .x-cause { display: grid; gap: 2px; font-size: 14px; }
+  .x-cause b { font-size: 17px; color: #ffc84a; }
+  .x-cols { display: flex; flex-wrap: wrap; gap: 10px 40px; justify-content: center; text-align: left; }
+  .x-col { min-width: 220px; }
+  .x-col h2 { font-size: 12px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: #6ff0e4; margin-bottom: 3px; }
+  .x-row { display: flex; justify-content: space-between; gap: 16px; font-size: 14px; }
+  .x-row i { font-style: normal; opacity: .75; }
+  .x-row.me { color: #ffc84a; }
+  #dailyBtn {
+    justify-self: center; margin-top: 6px; min-height: 44px; padding: 0 22px; border: 0; border-radius: 22px;
+    background: #14b8b0; color: #06282c; font: inherit; font-weight: 800; font-size: 15px; cursor: pointer; pointer-events: auto;
+  }
+  #dailyBtn:hover { background: #2fd6cc; }
+  #dailyBtn:focus-visible { outline: 3px solid #ffc84a; outline-offset: 2px; }
+  #center.over { background: rgba(8,24,30,.72); }
+
+  @media (max-width: 640px) {
+    #boss { top: 96px; }
+    #combo { top: 116px; left: 18px; } #comboX { font-size: 26px; }
+    #feed { top: 160px; left: 18px; font-size: 13px; }
+    .x-cols { flex-direction: column; }
+  }
+  /* A phone on its side: height is what is scarce. */
+  @media (max-height: 460px) {
+    #center { gap: 4px; }
+    #center.cover #emblem, #center.cover #c-tag, #center.cover #c-keys { display: none; }
+    #center.cover h1 { font-size: 40px; }
+    #center.cover #c-sub { margin-top: 2px; font-size: 15px; }
+    #center.over h1 { font-size: 24px; }
+    #c-extra { gap: 4px; } .x-row, .x-cause { font-size: 12px; }
+    #dailyBtn { margin-top: 2px; min-height: 40px; }
+    #combo { top: 96px; } #comboX { font-size: 24px; } #feed { top: 140px; font-size: 12px; }
+    #banner { top: 30%; font-size: 24px; } #boss { top: 44px; }
+  }
+  @media (prefers-reduced-motion: reduce) { #flash { display: none; } .value.pop { animation: none; } }
+
   #banner {
     position: absolute; left: 0; right: 0; top: 24%; text-align: center;
     font-size: 32px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; opacity: 0;
@@ -137,7 +182,7 @@
   <div class="panel" id="topleft">
     <div class="label">Pontos</div>
     <div class="value" id="score">0</div>
-    <div class="label" style="margin-top:6px">Recorde</div>
+    <div class="label" id="bestLabel" style="margin-top:6px">Recorde</div>
     <div class="value" id="best" style="font-size:15px">0</div>
   </div>
 
@@ -149,6 +194,9 @@
   <div id="boss"><div class="label" id="bossName"></div><div class="bar" id="bossBar"><i></i></div></div>
   <div id="combo"><span id="comboX">x1</span><div class="bar" id="comboBar"><i></i></div></div>
   <div id="feed" aria-live="off"></div>
+
+  <div id="power"></div>
+  <div id="cause"></div>
 
   <div id="crosshair"></div>
   <div id="banner"></div>
@@ -183,6 +231,8 @@
     <p id="c-tag">Represaram o rio. Suba a correnteza e abra as comportas.</p>
     <p id="c-sub"></p>
     <p id="c-keys"></p>
+    <div id="c-extra"></div>
+    <button id="dailyBtn" type="button">Desafio do dia</button>
   </div>
 
   <div id="stick"><div id="knob"></div></div>

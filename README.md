@@ -9,7 +9,7 @@ Jogo original: nome, personagens, visual, mundo e som são próprios. O projeto
 começou como um estudo de um clássico do gênero; aquela versão está preservada
 no commit `a0cd0c2`.
 
-**Estado: pacote 2 — clímax, conteúdo e risco que recompensa.**
+**Estado: pacote 3 — armas, trilha, motivo para voltar e clareza.**
 
 | Máquina | O que faz | Cor |
 |---|---|---|
@@ -36,11 +36,28 @@ prêmio. O dano no chefe fica guardado entre vidas.
 elos o multiplicador sobe (até x5) e cinco segundos parado o zeram. Abater em
 alta velocidade vale 1,5×, e cruzar o trecho acima do cruzeiro paga na comporta.
 
+**Armas:** o tiro diagonal (`X`) sai sempre para o lado da curva e mira sozinho
+no que alcança, baterias primeiro; no toque ele cuida delas por conta própria.
+Uma caixa por trecho traz canhão duplo (14 s), blindagem (aguenta um golpe) ou
+combustível reserva. Avião extra aos 10 mil pontos e a cada 20 mil depois.
+
+**Trilha:** composição própria em `src/audio/music.js`, um baião sintetizado em
+cinco instrumentos que entram conforme o perigo; chefe e tempestade trocam a
+harmonia no compasso seguinte. `N` liga e desliga.
+
+**Motivo para voltar:** doze missões, três por vez, que dão patente; ranking dos
+cinco melhores voos neste aparelho; e o **desafio do dia** (`H`), um rio
+diferente por data, igual para todos que jogam naquele dia.
+
+**Clareza:** ao cair, a tela diz o que te derrubou e como evitar. Celular e
+controle vibram (o iPhone não oferece vibração a páginas).
+
 ```
 npm install
 npm run dev      # http://127.0.0.1:5173
 npm run sim      # gate de simulação: regras e geração do mundo, em Node puro
 npm run shots    # gate de mundo e render (headless, SwiftShader)
+npm run music    # mede a trilha: soa, não estoura, cresce com o perigo
 npm run interact # gate de interação: início, pausa, mudo, toque, game over
 npm run single   # build em um único HTML autocontido (dist/rio-acima.html)
 ```
@@ -51,8 +68,8 @@ npm run single   # build em um único HTML autocontido (dist/rio-acima.html)
 | Toque | arrastar (stick flutuante) | arrastar para cima / baixo | automático; diagonal nas curvas | botão `II` |
 | Gamepad | analógico ou d-pad | gatilhos | `A` reto · `B` diagonal | `Start` |
 
-O tiro em diagonal herda o movimento lateral do avião — sai para o lado em que
-você está indo, e abre mais quanto mais devagar: 26° a toda, 32° no cruzeiro,
+O tiro em diagonal sai para o lado em que você está indo, e abre mais quanto
+mais devagar: 26° a toda, 32° no cruzeiro,
 37° freando. É o único que alcança as baterias da margem, e estilhaça ao bater
 no barranco.
 
@@ -82,6 +99,9 @@ Nada se move até o primeiro input; perder o foco pausa. Parâmetros de URL:
 | `art/identity.js` | Nome do jogo, frase de abertura, nomes dos lugares |
 | `game/climax.js` | Couraçado, dirigível e tempestade: quando, onde e como atacam |
 | `view/storm.js` | Chuva, círculos de aviso e raios; só mostra, quem decide é a simulação |
+| `game/missions.js`, `core/profile.js` | Missões, patente, ranking e o rio do dia |
+| `audio/music.js` | A trilha: partitura, instrumentos e arranjo por intensidade |
+| `view/causes.js` | O que derrubou o avião, em palavras |
 | `core/input.js` | Teclado, toque e gamepad atrás de uma interface analógica; bordas com latch |
 | `view/sky.js` | Domo de céu em três paradas que os biomas pintam; a água reflete |
 | `core/autopilot.js` | Piloto determinístico — é o harness, não feature |
@@ -108,7 +128,7 @@ fixos em `shots/`. Aceita uma lista de instantes, para rodar em duas metades
 - **três mortes no mesmo ponto** — uma morte para inimigo é o bot jogando mal;
   três no mesmo lugar é um lugar por onde ninguém passa.
 
-`npm run sim` roda em Node, sem navegador: 57 asserções sobre o que os
+`npm run sim` roda em Node, sem navegador: 71 asserções sobre o que os
 playtests reclamaram, cada uma fixada como regra — pista livre no início e no
 respawn, nada atira de volta antes do setor 3, navio nunca sai da água (testado
 nos dois canais de cada ilha), posto perde uma letra por tiro com 0,35 s de
@@ -256,6 +276,15 @@ Pacote 2:
     lado, na entrada do canal duplo do trecho 10: o piloto morreu 22 vezes
     seguidas ali. Eles se revezam, e um voo de dezesseis trechos virou teste.
 
+Pacote 3:
+
+30. **Baterias frente a frente.** Atiravam juntas e fechavam o rio; achado num dos
+    rios do desafio diário. Agora se revezam, e sete rios diferentes viraram teste.
+31. **Esquadrilha de margem a margem.** Em rio estreito os drones ocupavam a
+    largura toda. Voam junto a uma margem, com a outra livre.
+32. **Caixa que nunca saía.** O rodízio pulava sempre o combustível, porque os
+    trechos de clímax consumiam a vez dele.
+
 ## Como a fase 2 foi feita
 
 Seis agentes em paralelo, cada um dono de um conjunto disjunto de arquivos,
@@ -266,6 +295,6 @@ juntos.
 
 ## Próximo
 
-Pacote 3: tiro diagonal e melhorias temporárias, trilha dinâmica, motivo para
-voltar, causa da morte na tela e celular real. Em aberto: dificuldade dos
-chefes e da tempestade só foi medida pelo piloto automático; fps em GPU real.
+Os três pacotes do plano estão feitos. Em aberto, e só uma pessoa resolve:
+ouvir a trilha, sentir a dificuldade, jogar num celular de verdade e medir fps
+em GPU real. O ranking é local; um ranking entre jogadores pede servidor.

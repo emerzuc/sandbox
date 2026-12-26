@@ -88,12 +88,12 @@ function keepStation(e, dt, player, game) {
   return true;
 }
 
-function shoot(game, x, y, z, player, aimed) {
+function shoot(game, x, y, z, player, aimed, by) {
   const dx = aimed ? player.pos.x - x : 0;
   const dy = player.pos.y - y;
   const dz = player.pos.z - z;
   const k = SHOT_SPEED / Math.hypot(dx, dy, dz);
-  game.hostileFire(x, y, z, dx * k, dy * k, dz * k);
+  game.hostileFire(x, y, z, dx * k, dy * k, dz * k, by);
 }
 
 export function stepMonitor(e, dt, player, game) {
@@ -108,7 +108,7 @@ export function stepMonitor(e, dt, player, game) {
   if (e.cool > 0) return;
   e.cool = Math.max(0.8, 1.25 - 0.15 * e.lap) * hurry;
   if (e.pos.z - player.pos.z >= MIN_FIRE_DZ && e.pos.z < e.zEnd) {
-    shoot(game, e.pos.x + (e.gun ? 5 : -5), 6.4, e.pos.z - 15, player, e.lap > 0);
+    shoot(game, e.pos.x + (e.gun ? 5 : -5), 6.4, e.pos.z - 15, player, e.lap > 0, 'monitor');
   }
   e.gun = 1 - e.gun;
 }
@@ -128,7 +128,7 @@ export function stepAirship(e, dt, player, game, spawnMine) {
   if (working) {
     if (e.gun < 2) {
       if (shoreSDF(e.pos.x, e.pos.z - 4) < -7) spawnMine(game, e.pos.x, 12, e.pos.z - 4);
-    } else shoot(game, e.pos.x, 11, e.pos.z - 12, player, true);
+    } else shoot(game, e.pos.x, 11, e.pos.z - 12, player, true, 'airship');
   }
   e.gun = (e.gun + 1) % 3;
   e.cool = Math.max(0.6, 0.95 - 0.12 * e.lap);
@@ -163,6 +163,7 @@ export function stepStorm(game, dt, rnd) {
   }
   if (c?.type === 'storm' && at >= STORM_TO && game.stormOn === k && !game.climaxDone.has(k)) {
     game.climaxDone.add(k);
+    game.stats.storms++;
     game.award(STORM_PRIZE, 'Tempestade vencida', { link: false });
   }
 

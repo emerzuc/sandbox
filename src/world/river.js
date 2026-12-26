@@ -12,7 +12,9 @@ import { clamp, clamp01, lerp, smoothstep } from '../core/math.js';
  * Forward is +Z. Lateral is X. Water sits at y = 0.
  */
 
-export const WORLD_SEED = 1337;
+/** The everyday river. The daily challenge swaps in another (setWorldSeed). */
+export const HOME_SEED = 1337;
+export let WORLD_SEED = HOME_SEED;
 
 export const WATER_Y = 0;
 export const RIVER_DEPTH = 7;
@@ -93,6 +95,17 @@ function wanderingHalfWidth(z) {
 // Memo only: a stretch is a pure function of its sector index, and this is
 // asked for on every vertex of every terrain chunk.
 const stretches = new Map();
+
+/**
+ * Change rivers. Everything downstream is a function of the seed and position,
+ * so this only has to drop what was remembered here; whoever has already built
+ * something from the old river (terrain, water, scenery, a Game) must rebuild.
+ */
+export function setWorldSeed(seed) {
+  WORLD_SEED = seed;
+  stretches.clear();
+  _tz = NaN;
+}
 
 /** The double channel of sector k (0-based), or null. */
 function stretchOf(k) {

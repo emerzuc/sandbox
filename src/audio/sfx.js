@@ -447,6 +447,24 @@ export class Sfx {
     rec.pan.pan.linearRampToValueAtTime(clamp(-pan, -1, 1), now + 0.3);
   }
 
+  /** A crate opened, a plane earned: three rising notes. */
+  pickup(now, level) {
+    const ctx = this.ctx;
+    [523.25, 783.99, 1046.5].forEach((hz, i) => {
+      const o = ctx.createOscillator();
+      o.type = 'triangle';
+      o.frequency.value = hz;
+      const g = ctx.createGain();
+      const t = now + i * 0.07;
+      ping(g.gain, t, 0.22 * level, 0.004, 0.2);
+      o.connect(g);
+      g.connect(this.dry);
+      o.start(t);
+      o.stop(t + 0.26);
+      o.onended = () => { o.disconnect(); g.disconnect(); };
+    });
+  }
+
   /**
    * Fuelling. Two parts: a hiss layer that is *pumped* rather than retriggered,
    * so a caller hitting this every frame gets a continuous flow, and a blip

@@ -4,6 +4,10 @@ import { spawnChunk, stepEntity, makeEntity, SPEC, RUNWAY, BRIDGE_SPACING, FUEL_
 import { pickChannelX, doubleChannel } from '../src/world/river.js';
 import { mulberry32 } from '../src/core/rng.js';
 import { STRIKE_WARN } from '../src/game/climax.js';
+import { Profile, dailySeed, today } from '../src/core/profile.js';
+import { MISSIONS } from '../src/game/missions.js';
+import { setWorldSeed, HOME_SEED } from '../src/world/river.js';
+import { explain } from '../src/view/causes.js';
 import { Autopilot } from '../src/core/autopilot.js';
 import { shoreSDF, riverCenterX, riverHalfWidth, islandAt } from '../src/world/river.js';
 import { CHUNK_LEN } from '../src/world/terrain.js';
@@ -457,14 +461,15 @@ check('a swing-and-fire destroys a shore battery from a usable window', Math.min
 {
   const g = new Game(new THREE.Scene(), null, { lives: 999 });
   const pilot = new Autopilot(g);
-  let last = -9; let together = 0;
+  let last = -9; let together = 0; let lastTank = -9; let pairs = 0;
   const fire = g.hostileFire.bind(g);
-  g.hostileFire = (x, y, z, vx, vy, vz) => {
+  g.hostileFire = (x, y, z, vx, vy, vz, by) => {
+    if (by === 'tank') { if (g.time - lastTank < 0.9) pairs++; lastTank = g.time; }
     if (g.ents.some((e) => e.kind === 'heli' && Math.abs(e.pos.x - x) < 1 && Math.abs(e.pos.z - z) < 6)) {
       if (g.time - last < 0.9) together++;
       last = g.time;
     }
-    fire(x, y, z, vx, vy, vz);
+    fire(x, y, z, vx, vy, vz, by);
   };
   for (let i = 0; i < 120 * 300 && g.player.pos.z < 16100; i++) { pilot.update(); g.step(DT, pilot); }
   const spots = new Map();
@@ -473,6 +478,71 @@ check('a swing-and-fire destroys a shore battery from a usable window', Math.min
   check('sixteen stretches, and no spot kills three times', g.player.pos.z >= 16100 && (!worst || worst[1] < 3),
     `${g.deaths.length} deaths in ${g.time.toFixed(0)} s, score ${g.score}: ${[...spots].map(([k, n]) => k + (n > 1 ? ` x${n}` : '')).join(', ')}`);
   check('helicopters never fire together', together === 0);
+  check('nor do two batteries', pairs === 0);
+}
+
+// --- package 3: aim, crates, lives, missions, the day's river ---------------
+{
+  // Flying straight up the middle, never touching the stick, X alone.
+  const straight = tanks.slice(0, 5).map((tank) => {
+    game.reset(); freeze();
+    const t = makeEntity('tank', tank.pos.x, SPEC.tank.y, tank.pos.z); t.side = tank.side; game.add(t);
+    const p = game.player;
+    p.pos.set(tank.pos.x - tank.side * 30, 6, tank.pos.z - 170); p.prevPos.copy(p.pos);
+    run(2.2, input({ firingAlt: true }), () => game.ents.includes(t), false);
+    return !game.ents.includes(t);
+  });
+  check('X finds a battery by itself, without a swerve', straight.every(Boolean), `${straight.filter(Boolean).length} of ${straight.length}`);
+
+  const gift = (i) => { const e = makeEntity('crate', game.player.pos.x, 6, game.player.pos.z + 40); e.gift = i; e.sector = 99; game.add(e); run(0.8, input()); };
+  game.reset(); freeze(); gift(0);
+  const n0 = game.bullets.length; run(0.05, input({ firing: true }));
+  check('twin guns fire two at a time, for a while', game.bullets.length - n0 === 2 && game.twinT > 10);
+  game.reset(); freeze(); gift(1); game.player.invuln = 0;
+  game.die('shot', { by: 'heli' });
+  const saved = game.state === 'playing' && !game.shield && game.player.invuln > 1;
+  game.player.invuln = 0; game.shield = true; game.die('terrain');
+  check('armour takes one hit, but not a cliff', saved && game.state === 'dying');
+  game.reset(); freeze(); game.fuel = 30; gift(2);
+  check('the reserve fills 40', game.fuel > 65 && game.fuel < 71, game.fuel.toFixed(0));
+  const crates = world.ents.filter((e) => e.kind === 'crate');
+  check('one crate per stretch, over water', crates.length === 8 && [0, 1, 2].every((g) => crates.some((e) => e.gift === g)) && crates.every((e) => shoreSDF(e.pos.x, e.pos.z) < -8),
+    crates.map((e) => 'TBC'[e.gift]).join(' '));
+
+  game.reset(); freeze(); game.score = 9990; const l0 = game.lives; game.award(30, '', {}); run(0.1, input());
+  const l1 = game.lives; run(0.5, input());
+  check('ten thousand points earn a plane, once', l1 === l0 + 1 && game.lives === l1);
+
+  const box = new Map(); const storage = { getItem: (k) => box.get(k) ?? null, setItem: (k, v) => box.set(k, v) };
+  const pr = new Profile(storage);
+  game.reset(); game.stats.gates = 2; game.stats.jets = 9; pr.check(game);
+  const again = new Profile(storage);
+  check('a finished mission pays, is remembered, and brings the next', game.score === 500 && again.done.join() === 'gates2' && again.active.length === 3 && !again.active.some((m) => m.id === 'gates2'));
+  for (const score of [500, 3000, 100, 9000, 700, 4000]) { game.score = score; again.finish(game, null); }
+  check('the ranking keeps the best five, in order', again.runs.map((q) => q.score).join() === '9000,4000,3000,700,500');
+  check('broken storage does not break the game', (() => {
+    const bad = new Profile({ getItem() { throw new Error(); }, setItem() { throw new Error(); } }); bad.finish(game, null);
+    return new Profile({ getItem: () => '{oops' }).active.length === 3 && new Profile(null).active.length === 3;
+  })());
+  check('every way to go down has words for it', ['terrain', 'bridge', 'fuel', 'lightning', 'ship', 'heli', 'jet', 'balloon', 'drone', 'mine', 'monitor'].every((cause) => explain({ cause })[1]) &&
+    ['heli', 'tank', 'monitor', 'airship'].every((by) => explain({ cause: 'shot', by })[1]));
+  check('missions have distinct ids', new Set(MISSIONS.map((m) => m.id)).size === MISSIONS.length);
+
+  // The day's river: same date, same river; and a week of them can be flown.
+  check('a date always gives the same river, and not the everyday one', dailySeed('2026-12-26') === dailySeed('2026-12-26') && dailySeed('2026-12-26') !== dailySeed('2026-12-27') && /^\d{4}-\d\d-\d\d$/.test(today()));
+  const bad = [];
+  for (let d = 0; d < 7; d++) {
+    const day = `2027-0${1 + (d % 3)}-1${d}`;
+    setWorldSeed(dailySeed(day));
+    const g = new Game(new THREE.Scene(), null, { lives: 999 }); const pilot = new Autopilot(g);
+    for (let i = 0; i < 120 * 130 && g.player.pos.z < 7050; i++) { pilot.update(); g.step(DT, pilot); }
+    const spots = new Map();
+    for (const q of g.deaths) { const k = `${q.cause}@${Math.round(q.z / 40) * 40}`; spots.set(k, (spots.get(k) || 0) + 1); }
+    const worst = Math.max(0, ...spots.values());
+    if (g.player.pos.z < 7050 || worst >= 3 || g.deaths.some((q) => q.cause === 'terrain')) bad.push(`${day}: z ${g.player.pos.z.toFixed(0)} ${[...spots].map(([k, n]) => `${k}x${n}`).join(' ')}`);
+  }
+  setWorldSeed(HOME_SEED);
+  check('seven different days, all flyable for seven stretches', bad.length === 0, bad.join(' | '));
 }
 
 const failed = results.filter((r) => !r).length;

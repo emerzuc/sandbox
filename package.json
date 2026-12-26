@@ -9,7 +9,8 @@
     "shots": "node tools/shots.mjs",
     "single": "vite build && node tools/single-file.mjs",
     "interact": "node tools/interact.mjs",
-    "sim": "node tools/sim-test.mjs"
+    "sim": "node tools/sim-test.mjs",
+    "music": "node tools/music-check.mjs"
   },
   "repository": {
     "type": "git",

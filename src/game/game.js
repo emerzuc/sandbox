@@ -3,7 +3,7 @@ import { Player, WING_HALF, PLAYER_Y } from './player.js';
 import {
   spawnChunk, stepEntity, syncEntityMesh, makeEntityMesh,
   SPEC, BRIDGE_SPACING, RUNWAY,
-  FUEL_SEGS, FUEL_SEG_LEN, FUEL_HALF_W, FUEL_HALF_LEN,
+  FUEL_SEGS, FUEL_SEG_LEN, FUEL_HALF_W, FUEL_HALF_LEN, GIFTS,
 } from './entities.js';
 import { CHUNK_LEN } from '../world/terrain.js';
 import { shoreSDF, riverCenterX, terrainHeight } from '../world/river.js';
@@ -13,6 +13,7 @@ import { clamp, clamp01, damp, lerp } from '../core/math.js';
 import { PALETTE, biomeAt } from '../art/direction.js';
 import { stepStorm } from './climax.js';
 import { mulberry32 } from '../core/rng.js';
+import { newStats } from './missions.js';
 import { WATER_Y } from '../world/river.js';
 
 const SPAWN_AHEAD = 1020;
@@ -38,11 +39,14 @@ const BULLET_REL_SPEED = 205;
 const BULLET_LIFE = 2.6;
 
 /**
- * The angled shot. It inherits the plane's sideways motion, so it leaves on a
- * diagonal toward whichever bank the plane is swinging at — the only way to
- * reach a shore battery. It is slower than the main gun, and its forward speed
- * is tied to the plane's own, so the slower the plane the wider the angle:
- * about 26 degrees flat out, 32 at cruise, 37 throttled back.
+ * The angled shot. Always a real diagonal, toward the side the plane is turning
+ * or last turned to; its forward speed is tied to the plane's own, so the
+ * slower the plane the wider the angle: about 26 degrees flat out, 32 at
+ * cruise, 37 throttled back. And it finds its own mark: if something it could
+ * hit is within its reach it leaves on the line that meets it, shore batteries
+ * first. The first version only inherited the plane's sideways speed, which
+ * meant it went nearly straight unless the plane was already swerving, and the
+ * playtest was lukewarm about it.
  */
 const ALT_COOLDOWN = 0.13;
 // The angled round bursts where it meets the bank. Measured without this, a
@@ -51,7 +55,10 @@ const ALT_COOLDOWN = 0.13;
 // actually give, so a near miss on the bank counts.
 const ALT_SPLASH = 12;
 const ALT_FWD_SPEED = 95;
-const ALT_LATERAL = 2.3;
+const ALT_LATERAL_SPEED = 110;
+const ALT_REQ_MIN = 60; // sideways speeds it can be aimed with
+const ALT_REQ_MAX = 185;
+const ALT_REACH = 170;
 const ALT_LIFE = 2.0;
 
 // A shot this far past the waterline has met the bank. The bank is a cliff, so
@@ -141,6 +148,19 @@ const PACE_FULL = 126;
 const PACE_SCORE = 600;
 const BOSS_HIT_SCORE = 10;
 
+/** Crates. Twin guns are timed; armour waits for the hit it will take. */
+const TWIN_TIME = 14;
+const TWIN_SPREAD = 2.7; // out of the engine nacelles
+const GIFT_FUEL = 40;
+const GIFT_NAME = { twin: 'Canhão duplo', shield: 'Blindagem', fuel: 'Combustível reserva' };
+const CRATE_REACH_X = 8.5;
+const CRATE_REACH_Z = 5;
+const SHIELD_GRACE = 1.4;
+
+const EXTRA_LIFE_FIRST = 10000;
+const EXTRA_LIFE_EVERY = 20000;
+const LIVES_MAX = 6;
+
 export class Game {
   constructor(scene, audio, { lives = 3 } = {}) {
     this.scene = scene;
@@ -151,6 +171,7 @@ export class Game {
 
     this.planeMesh = makePlane();
     this.props = ['propL', 'propR'].map((n) => this.planeMesh.getObjectByName(n));
+    this.bubble = this.planeMesh.getObjectByName('bubble');
     scene.add(this.planeMesh);
 
     this.ents = [];
@@ -162,6 +183,8 @@ export class Game {
 
     this.bridgesDown = new Set();
     this.climaxDone = new Set();
+    this.cratesTaken = new Set();
+    this.buzzes = [];
     this.bossHp = new Map();
     this.notes = [];
     this.strikes = [];
@@ -175,6 +198,13 @@ export class Game {
     this.clearEntities();
     this.bridgesDown.clear();
     this.climaxDone.clear();
+    this.cratesTaken.clear();
+    this.stats = newStats();
+    this.twinT = 0;
+    this.shield = false;
+    this.altSide = 1;
+    this.nextLife = EXTRA_LIFE_FIRST;
+    this.buzzes.length = 0;
     this.bossHp.clear();
     this.deaths = [];
     this.notes.length = 0;
@@ -183,6 +213,7 @@ export class Game {
     this.flash = 0;
     this.stormOn = -1;
     this.heliTurn = 0;
+    this.tankTurn = 0;
     this.strikeT = 0;
     this.stormRnd = mulberry32(0x57082);
     this.chain = 0;
@@ -273,7 +304,34 @@ export class Game {
 
   // ----------------------------------------------------------------- bullets
 
-  fire(angled = false) {
+  /**
+   * Sideways speed for an angled round: the one that meets the best target in
+   * reach, or the plain diagonal. `found` says which.
+   */
+  angledAim() {
+    const p = this.player;
+    const turning = Math.abs(p.vx) > 6;
+    if (turning) this.altSide = Math.sign(p.vx);
+    const vz = p.speed + ALT_FWD_SPEED;
+    let best = null;
+    let bestRank = Infinity;
+    for (const e of this.ents) {
+      if (e.r <= 0 || e.hpMax || SPEC[e.kind].shootable === false) continue;
+      const dz = e.pos.z - p.pos.z - 5.5;
+      if (dz < 8 || dz > ALT_REACH) continue;
+      const ez = e.kind === 'jet' ? e.vz : e.kind === 'heli' ? -9 : 0;
+      const t = dz / (vz - ez);
+      const req = (e.pos.x + (e.kind === 'ship' ? e.vx * t : 0) - p.pos.x) / t;
+      const mag = Math.abs(req);
+      if (mag < ALT_REQ_MIN || mag > ALT_REQ_MAX) continue;
+      if (turning && Math.sign(req) !== this.altSide) continue;
+      const rank = (e.kind === 'tank' ? 0 : 1000) + dz;
+      if (rank < bestRank) { bestRank = rank; best = { vx: req, kind: e.kind }; }
+    }
+    return best ?? { vx: this.altSide * ALT_LATERAL_SPEED, kind: null };
+  }
+
+  fire(angled = false, offset = 0) {
     const p = this.player;
     let b = this.bulletPool.pop();
     if (!b) {
@@ -287,10 +345,10 @@ export class Game {
         mesh: new THREE.Mesh(BULLET_GEO, MAT.bullet),
       };
     }
-    b.pos.set(p.pos.x, p.pos.y - 0.2, p.pos.z + 5.5);
+    b.pos.set(p.pos.x + offset, p.pos.y - 0.2, p.pos.z + 5.5);
     b.prevPos.copy(b.pos);
     b.angled = angled;
-    b.vx = angled ? p.vx * ALT_LATERAL : 0;
+    b.vx = angled ? this.angledAim().vx : 0;
     b.vz = p.speed + (angled ? ALT_FWD_SPEED : BULLET_REL_SPEED);
     b.life = angled ? ALT_LIFE : BULLET_LIFE;
     b.mesh.position.copy(b.pos);
@@ -298,7 +356,7 @@ export class Game {
     this.scene.add(b.mesh);
     this.bullets.push(b);
     this.fx.muzzle(b.pos);
-    this.audio?.event('shot');
+    if (offset <= 0) this.audio?.event('shot');
     if (angled) this.altCooldown = ALT_COOLDOWN; else p.fireCooldown = FIRE_COOLDOWN;
   }
 
@@ -310,7 +368,7 @@ export class Game {
   // ------------------------------------------------------------ hostile fire
 
   /** Contract for entities.js: spawn a straight-line hostile projectile. */
-  hostileFire(x, y, z, vx, vy, vz) {
+  hostileFire(x, y, z, vx, vy, vz, by = '') {
     let s = this.shotPool.pop();
     if (!s) {
       s = {
@@ -329,6 +387,7 @@ export class Game {
     s.vel.set(vx, vy, vz);
     s.life = HOSTILE_SHOT_LIFE;
     s.passed = false;
+    s.by = by;
     s.mesh.position.copy(s.pos);
     this._aim.copy(s.pos).add(s.vel);
     s.mesh.lookAt(this._aim);
@@ -381,6 +440,7 @@ export class Game {
     }
 
     this.time += dt;
+    if (this.buzzes.length > 8) this.buzzes.length = 0; // nobody is listening
     this.trauma = Math.max(0, this.trauma - dt * 1.5);
 
     if (this.state === 'gameover') {
@@ -412,11 +472,17 @@ export class Game {
 
     const tapped = input.consumeFire();
     const hold = input.autoFire && this.depotDownTheBarrel();
-    if (!hold && (input.firing || tapped) && p.fireCooldown <= 0) this.fire();
+    if (!hold && (input.firing || tapped) && p.fireCooldown <= 0) {
+      if (this.twinT > 0) { this.fire(false, -TWIN_SPREAD); this.fire(false, TWIN_SPREAD); } else this.fire();
+    }
+    this.twinT = Math.max(0, this.twinT - dt);
 
     this.altCooldown = Math.max(0, this.altCooldown - dt);
     const tappedAlt = input.consumeFireAlt();
-    if ((input.firingAlt || tappedAlt) && this.altCooldown <= 0) this.fire(true);
+    // A thumb has no second trigger, so on glass the angled gun looks after the
+    // batteries by itself.
+    const thumb = input.touch?.active && this.altCooldown <= 0 && this.angledAim().kind === 'tank';
+    if ((input.firingAlt || tappedAlt || thumb) && this.altCooldown <= 0) this.fire(true);
 
     const fuelBefore = this.fuel;
     this.leakT = Math.max(0, this.leakT - dt);
@@ -424,6 +490,14 @@ export class Game {
     this.fuel -= (FUEL_DRAIN_BASE + p.speed01 * FUEL_DRAIN_SPEED) * leak * dt;
     this.stepTension(dt, fuelBefore);
 
+    this.stats.sector = Math.max(this.stats.sector, this.sector);
+    while (this.score >= this.nextLife) {
+      this.nextLife += EXTRA_LIFE_EVERY;
+      if (this.lives >= LIVES_MAX) continue;
+      this.lives += 1;
+      this.note('Avião extra', 0, 'combo');
+      this.audio?.event('pickup');
+    }
     if (this.chainT > 0) {
       this.chainT -= dt;
       if (this.chainT <= 0) this.chain = 0;
@@ -553,6 +627,12 @@ export class Game {
       }
     }
 
+    for (let i = this.ents.length - 1; i >= 0; i--) {
+      const e = this.ents[i];
+      if (e.kind !== 'crate') continue;
+      if (Math.abs(p.pos.x - e.pos.x) < CRATE_REACH_X && Math.abs(p.pos.z - e.pos.z) < CRATE_REACH_Z) this.openCrate(e, i);
+    }
+
     if (p.invuln > 0) return;
 
     for (let i = this.shots.length - 1; i >= 0; i--) {
@@ -562,6 +642,7 @@ export class Game {
       const dz = p.pos.z - s.pos.z;
       if (dx * dx + dy * dy + dz * dz < (PLAYER_R + HOSTILE_SHOT_R) ** 2) {
         this.die('shot', {
+          by: s.by,
           from: [Math.round(s.origin.x), Math.round(s.origin.y), Math.round(s.origin.z)],
           vel: [Math.round(s.vel.x), Math.round(s.vel.y), Math.round(s.vel.z)],
           at: [Math.round(p.pos.x), Math.round(p.pos.z)],
@@ -570,7 +651,7 @@ export class Game {
       }
       if (!s.passed && dz >= 0) {
         s.passed = true;
-        if (Math.hypot(dx, dy) < PLAYER_R + HOSTILE_SHOT_R + 2.5) this.award(NEAR_SHOT_SCORE, 'Por um triz');
+        if (Math.hypot(dx, dy) < PLAYER_R + HOSTILE_SHOT_R + 2.5) this.award(NEAR_SHOT_SCORE, 'Por um triz', { near: true });
       }
     }
 
@@ -595,6 +676,7 @@ export class Game {
       // the generator forbids; if it ever happens, it is a wall, not a graze.
       if (grazeL && grazeR) { this.die('terrain'); return; }
       const dir = grazeL ? 1 : -1;
+      if (!this.grazing) this.buzzes.push('graze');
       if (!this.grazing) this.fuel = Math.max(0, this.fuel - GRAZE_BITE);
       this.leakT = LEAK_TIME;
       this.grazing = 1;
@@ -619,7 +701,7 @@ export class Game {
 
       // Scenery, and a battery dug into the bank: the land they stand on is
       // what kills, and it already has. A depot is flown over, not into.
-      if (e.kind === 'rock' || e.kind === 'tank' || e.kind === 'fuel') continue;
+      if (e.kind === 'rock' || e.kind === 'tank' || e.kind === 'fuel' || e.kind === 'crate') continue;
 
       if (e.kind === 'bridge') {
         if (Math.abs(z - e.pos.z) < 5.5 && Math.abs(p.pos.x - e.pos.x) < e.halfWidth) {
@@ -643,7 +725,7 @@ export class Game {
         if (!e.passed && dz >= 0) {
           e.passed = true;
           if (Math.hypot(dx, dy) - PLAYER_R - e.r < NEAR_MISS) {
-            this.award(NEAR_SCORE, 'Por um triz');
+            this.award(NEAR_SCORE, 'Por um triz', { near: true });
             this.audio?.event('nearmiss', { pan: clamp(-dx / 12, -1, 1) });
           }
         }
@@ -692,7 +774,7 @@ export class Game {
       if (e.kind === 'fuel') {
         if (dx > FUEL_HALF_W + 2 || e.pos.z + FUEL_HALF_LEN < p.pos.z) continue;
         depot = Math.min(depot, this.depotNearZ(e) - p.pos.z);
-      } else if (e.kind !== 'rock' && e.kind !== 'bridge' && e.kind !== 'tank') {
+      } else if (e.kind !== 'rock' && e.kind !== 'bridge' && e.kind !== 'tank' && e.kind !== 'crate') {
         const dz = e.pos.z - p.pos.z;
         if (dz > 0 && dx < e.r + 2) hostile = Math.min(hostile, dz);
       }
@@ -747,17 +829,33 @@ export class Game {
   }
 
   /** Score with the chain applied. `link` adds a link first; `label` shows it. */
-  award(base, label = '', { link = true, fast = false } = {}) {
+  award(base, label = '', { link = true, fast = false, near = false } = {}) {
+    if (near) this.stats.near++;
     if (link) {
       const before = this.mult;
       this.chain++;
       this.chainT = CHAIN_TIME;
+      this.stats.mult = Math.max(this.stats.mult, this.mult);
       if (this.mult > before) this.note(`Combo x${this.mult}`, 0, 'combo');
     }
     const pts = Math.round((base * (link ? this.mult : 1) * (fast ? FAST_MULT : 1)) / 5) * 5;
     this.score += pts;
     if (label) this.note(label, pts);
     return pts;
+  }
+
+  openCrate(e, index) {
+    const gift = GIFTS[e.gift];
+    this.cratesTaken.add(e.sector);
+    this.stats.crates++;
+    if (gift === 'twin') this.twinT = TWIN_TIME;
+    else if (gift === 'shield') this.shield = true;
+    else this.fuel = Math.min(FUEL_MAX, this.fuel + GIFT_FUEL);
+    this.award(SPEC.crate.score, GIFT_NAME[gift], { link: false });
+    this.audio?.event('pickup');
+    this.buzzes.push('hit');
+    this.remove(e);
+    this.ents.splice(index, 1);
   }
 
   hitBoss(e, index, b) {
@@ -776,6 +874,8 @@ export class Game {
       return;
     }
     this.climaxDone.add(e.sector);
+    this.stats.kills[e.kind] = (this.stats.kills[e.kind] || 0) + 1;
+    this.buzzes.push('boss');
     for (const [dx, dz, s] of [[0, 0, 2.4], [-4, -9, 1.4], [4, 8, 1.4]]) {
       this._tip.set(e.pos.x + dx, Math.max(4, e.pos.y - 3), e.pos.z + dz);
       this.fx.explosion(this._tip, s);
@@ -798,6 +898,7 @@ export class Game {
 
   destroy(e, index) {
     const fast = this.fast;
+    this.stats.kills[e.kind] = (this.stats.kills[e.kind] || 0) + 1;
     this.award(SPEC[e.kind].score, fast && e.kind !== 'bridge' ? 'Veloz' : '', { fast: fast && e.kind !== 'bridge' });
 
     // Pan is relative to the player, not the camera: the camera is locked
@@ -806,6 +907,9 @@ export class Game {
 
     if (e.kind === 'bridge') {
       this.bridgesDown.add(e.sector);
+      this.stats.gates++;
+      this.stats.clean++;
+      this.buzzes.push('gate');
       const pace = (this.player.pos.z - this.paceZ) / Math.max(0.5, this.time - this.paceT);
       const bonus = Math.round((clamp01((pace - PACE_FROM) / (PACE_FULL - PACE_FROM)) * PACE_SCORE) / 10) * 10;
       if (bonus > 0) this.award(bonus, 'Trecho veloz', { link: false });
@@ -826,6 +930,21 @@ export class Game {
 
   die(cause = 'unknown', info = null) {
     if (this.state !== 'playing') return;
+    // Armour takes one hit from anything that was not a wall or an empty tank.
+    if (this.shield && cause !== 'terrain' && cause !== 'bridge' && cause !== 'fuel' && cause !== 'monitor') {
+      this.shield = false;
+      this.player.invuln = SHIELD_GRACE;
+      this.note('Blindagem perdida', 0, 'hint');
+      this.fx.explosion(this.player.pos, 0.6);
+      this.audio?.event('explosion', { pan: 0 });
+      this.kick(0.6, HITSTOP_KILL);
+      this.buzzes.push('hit');
+      return;
+    }
+    this.stats.clean = 0;
+    this.twinT = 0;
+    this.shield = false;
+    this.buzzes.push('death');
     this.deaths.push({ cause, z: Math.round(this.player.pos.z), t: +this.time.toFixed(1), ...(info ?? {}) });
     this.state = 'dying';
     this.dyingT = DYING_TIME;
@@ -845,6 +964,8 @@ export class Game {
     }
     const z = this.checkpointZ;
     this.clearUntil = z + RUNWAY;
+    this.twinT = 0;
+    this.shield = false;
     this.clearEntities();
     this.nextChunk = Math.floor(z / CHUNK_LEN) - 1;
     this.player.reset(riverCenterX(z), z);
@@ -863,6 +984,7 @@ export class Game {
     this.planeMesh.position.lerpVectors(p.prevPos, p.pos, alpha);
     this.planeMesh.rotation.z = p.prevRoll + (p.roll - p.prevRoll) * alpha;
     this.planeMesh.rotation.y = (-p.vx / 48) * 0.16;
+    this.bubble.visible = this.shield;
     this.props[0].rotation.z = this.time * 27;
     this.props[1].rotation.z = -this.time * 27;
     this.planeMesh.visible =
@@ -871,6 +993,13 @@ export class Game {
     for (const e of this.ents) syncEntityMesh(e, alpha, p.pos.z);
     for (const b of this.bullets) b.mesh.position.lerpVectors(b.prevPos, b.pos, alpha);
     for (const s of this.shots) s.mesh.position.lerpVectors(s.prevPos, s.pos, alpha);
+  }
+
+  /** 0..1: how much is going on. Drives the score's arrangement. */
+  get intensity() {
+    if (this.boss) return 1;
+    const near = this.ents.reduce((n, e) => n + (e.r > 0 && !e.hpMax && e.pos.z - this.player.pos.z < 330 ? 1 : 0), 0);
+    return clamp01(0.16 + Math.min(0.2, 0.035 * (this.sector - 1)) + 0.13 * (this.mult - 1) + 0.05 * Math.min(near, 6) + 0.5 * this.stormMix);
   }
 
   /** Camera shake amplitude, 0..1, with the usual squared falloff. */

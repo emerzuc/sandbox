@@ -4,7 +4,7 @@ import { clamp, lerp, damp } from '../core/math.js';
 import { CHUNK_LEN } from '../world/terrain.js';
 import {
   riverCenterX, riverHalfWidth, pickChannelX, islandAt,
-  shoreSDF, WORLD_SEED, GATE_SPACING, doubleChannel,
+  shoreSDF, WORLD_SEED, HOME_SEED, GATE_SPACING, doubleChannel,
 } from '../world/river.js';
 import { makeEntityMesh } from '../view/shapes.js';
 import { climaxOf, armBoss, stepMonitor, stepAirship, BOSS_AT } from './climax.js';
@@ -58,6 +58,8 @@ export const SPEC = {
   bridge: { r: 0, score: 500, y: 7 },
   rock: { r: 0, score: 0, y: 0 },
   drone: { r: 3.0, score: 40, y: 7 },
+  // A gift: flown into, never shot (Game.collide).
+  crate: { r: 0, score: 100, y: 6, shootable: false },
   mine: { r: 3.4, score: 30, y: 1.4, hitY: 3.2 },
   // Bosses are hit in plan, over halfW x halfL (see Game.bulletHits).
   monitor: { r: 9, score: 2500, y: 0, halfW: 8.2, halfL: 16.5, scale: 1.27 },
@@ -170,6 +172,7 @@ const TANK_SETBACK = 3.5;
 const TANK_ISLAND_CLEAR = 60;
 const TANK_MIN_RANGE = 55;
 const TANK_MIN_AHEAD = 25;
+const TANK_TURN = 1.0;
 
 // A ship is twelve units long and sails beam-on to the bank it is heading for.
 const SHIP_MARGIN = 8;
@@ -286,6 +289,8 @@ function makeEntity(kind, x, y, z) {
     active: false,
     // Drones: place in the flight.
     slot: 0,
+    // Crates: what is inside, an index into GIFTS.
+    gift: 0,
     // Already flown past: a near miss is counted once.
     passed: false,
   };
@@ -300,7 +305,7 @@ export function spawnChunk(game, ci) {
   const z1 = z0 + CHUNK_LEN;
   if (z1 <= 0) return;
 
-  const rnd = mulberry32((Math.imul(ci, 2654435761) ^ 0xc0ffee) >>> 0);
+  const rnd = mulberry32((Math.imul(ci, 2654435761) ^ 0xc0ffee ^ Math.imul(WORLD_SEED - HOME_SEED, 0x9e3779b1)) >>> 0);
 
   // --- Bridges: hard section gates. One per BRIDGE_SPACING, must be shot. ---
   for (let k = Math.ceil(z0 / BRIDGE_SPACING); k * BRIDGE_SPACING < z1; k++) {
@@ -346,6 +351,7 @@ export function spawnChunk(game, ci) {
   // sector is 1-based here to match game.sector. ---
   const sector = Math.floor(z0 / BRIDGE_SPACING) + 1;
   const climax = climaxOf(sector - 1);
+  spawnCrate(game, sector - 1, climax, z0, z1);
   if (climax && climax.type !== 'storm') {
     // The boss has this stretch to itself, apart from the fuel.
     const bz = climax.k * BRIDGE_SPACING + BOSS_AT;
@@ -417,17 +423,44 @@ export function spawnChunk(game, ci) {
   if (D.mines && rnd() < D.mines) spawnMineBarrier(game, z0 + CHUNK_LEN * (0.3 + 0.4 * rnd()), rnd, early);
 }
 
+/**
+ * One crate per stretch from the second on, always the same one in the same
+ * place: twin guns just before a boss, armour just before a storm, and the
+ * three in turn elsewhere. It has its own dice, so it moves nothing else.
+ */
+export const GIFTS = ['twin', 'shield', 'fuel'];
+function spawnCrate(game, k, climax, z0, z1) {
+  if (k < 1 || game.cratesTaken?.has(k)) return;
+  const from = k * BRIDGE_SPACING;
+  const z = (climax ? [130, 210, 260] : [600, 520, 690, 760]).map((d) => from + d).find((q) => !nearDepot(q));
+  if (z === undefined || z < z0 || z >= z1) return;
+  const x = pickChannelX(z, mulberry32((k * 7919 + WORLD_SEED) >>> 0), 9);
+  if (x === null) return;
+  const e = makeEntity('crate', x, SPEC.crate.y, z);
+  e.sector = k;
+  e.gift = climax ? (climax.type === 'storm' ? 1 : 0) : (k - Math.floor((k + 1) / 3)) % GIFTS.length; // climaxes do not use up a turn
+  game.add(e);
+}
+
 const FORMATION_CLEAR = 330;
-const DRONE_GAP_X = 8;
+const DRONE_GAP_X = 6.5;
 const DRONE_GAP_Z = 9;
-const DRONE_WEAVE = 7;
+export const DRONE_WEAVE = 5;
 const DRONE_SPEED = 34;
+const DRONE_MIN_HALF_W = 24;
 
 /** Three in a V, sharing one phase so the flight moves as a body. */
+export const DRONE_TURN = 1.9;
 function spawnDrones(game, z, rnd, blocked) {
-  const x = pickChannelX(z, rnd, DRONE_GAP_X + DRONE_WEAVE + 3);
+  // Hugging one bank, so the other side is open however they weave. Down the
+  // middle of a narrow reach the flight filled it from shore to shore.
+  // Neighbouring flights share the bank, or two of them would close it again.
+  rnd();
+  const side = hash1(Math.floor(z / 500), WORLD_SEED ^ 0xd20) < 0.5 ? -1 : 1;
   const phase = rnd() * Math.PI * 2;
-  if (x === null || blocked(z)) return;
+  const hw = riverHalfWidth(z);
+  if (blocked(z) || islandAt(z).amt > 0 || islandAt(z - 60).amt > 0 || hw < DRONE_MIN_HALF_W) return;
+  const x = riverCenterX(z) + side * (hw - DRONE_GAP_X - DRONE_WEAVE - 3);
   for (const slot of [0, -1, 1]) {
     const e = makeEntity('drone', x + slot * DRONE_GAP_X, SPEC.drone.y, z + Math.abs(slot) * DRONE_GAP_Z);
     e.baseX = x;
@@ -599,12 +632,12 @@ function leadTarget(mx, my, mz, player, speed, lead) {
 }
 
 /** Shoot from (mx, my, mz) at the current lead solution. */
-function fireAtLead(game, mx, my, mz, speed) {
+function fireAtLead(game, mx, my, mz, speed, by) {
   const dx = _tx - mx, dy = _ty - my, dz = _tz - mz;
   const k = speed / Math.max(1e-3, Math.hypot(dx, dy, dz));
   _muzzle.set(mx, my, mz);
   game.fx.muzzle(_muzzle);
-  game.hostileFire(mx, my, mz, dx * k, dy * k, dz * k);
+  game.hostileFire(mx, my, mz, dx * k, dy * k, dz * k, by);
 }
 
 function stepTank(e, dt, player, game) {
@@ -644,8 +677,12 @@ function stepTank(e, dt, player, game) {
   const cosA = (dx * -e.side) / dist;
   if (cosA < Math.cos(e.cone)) return;
   if (Math.abs(d) > TURRET_ALIGNED) return;
+  // Batteries take turns too: a pair facing each other across the river, both
+  // firing at once, is a crossfire with no way out of it.
+  if (game.time < game.tankTurn) return;
+  game.tankTurn = game.time + TANK_TURN;
 
-  fireAtLead(game, mx, my, mz, e.shellSpeed);
+  fireAtLead(game, mx, my, mz, e.shellSpeed, 'tank');
   e.cool = e.fireInterval;
   e.flashT = 0.18;
 }
@@ -692,7 +729,7 @@ function stepHeli(e, dt, player, game) {
       _tx = e.aimed ? player.pos.x : mx;
       _ty = player.pos.y;
       _tz = player.pos.z;
-      fireAtLead(game, mx, my, mz, e.shellSpeed);
+      fireAtLead(game, mx, my, mz, e.shellSpeed, 'heli');
       e.burstT = HELI_BURST_GAP;
       e.burstN--;
       if (e.burstN === 0) e.fireT = e.burstInterval;
@@ -770,13 +807,17 @@ export function stepEntity(e, dt, player, game) {
       break;
     case 'drone': {
       if (behindGate(e, player, game)) break;
-      e.phase += dt * 1.9;
+      e.phase += dt * DRONE_TURN;
       e.pos.z -= DRONE_SPEED * dt;
       e.pos.x = e.baseX + Math.sin(e.phase) * DRONE_WEAVE + e.slot * DRONE_GAP_X;
       armBounds(e.prevPos.x, e.pos.z);
       e.pos.x = clamp(e.pos.x, _lo + 4, Math.max(_lo + 4, _hi - 4));
       break;
     }
+    case 'crate':
+      e.phase += dt;
+      e.pos.y = SPEC.crate.y + Math.sin(e.phase * 2) * 0.5;
+      break;
     case 'mine':
       // Laid by the airship it falls to the water; then it only bobs.
       e.phase += dt * 1.6;
@@ -806,6 +847,7 @@ export function stepEntity(e, dt, player, game) {
  * GROW_NEAR, so what the player dodges is exactly what kills, and up to
  * GROW_MAX beyond GROW_FAR, where the honest projection is a few pixels.
  */
+const DRAW_AHEAD = 780;
 const GROW_NEAR = 170;
 const GROW_FAR = 620;
 const GROW_MAX = 1.75;
@@ -815,6 +857,8 @@ const GROWS = { ship: 1, heli: 1, jet: 1, tank: 1, balloon: 1, drone: 1, mine: 1
 export function syncEntityMesh(e, alpha, playerZ = e.pos.z) {
   if (!e.mesh) return;
   e.mesh.position.lerpVectors(e.prevPos, e.pos, alpha);
+  // Past this the haze has it, and each one is still three or four draw calls.
+  if (e.kind !== 'bridge') e.mesh.visible = e.pos.z - playerZ < DRAW_AHEAD;
   if (GROWS[e.kind]) {
     const t = clamp((e.pos.z - playerZ - GROW_NEAR) / (GROW_FAR - GROW_NEAR), 0, 1);
     e.mesh.scale.setScalar(1 + (GROW_MAX - 1) * t);
@@ -846,6 +890,10 @@ export function syncEntityMesh(e, alpha, playerZ = e.pos.z) {
     case 'fuel':
       // Children are seg0..seg3, near end first; the spent ones are gone.
       for (let i = 0; i < FUEL_SEGS; i++) e.mesh.children[i].visible = i >= FUEL_SEGS - e.segs;
+      break;
+    case 'crate':
+      e.mesh.rotation.y = e.phase * 1.2;
+      for (let i = 0; i < GIFTS.length; i++) e.mesh.getObjectByName(`gift${i}`).visible = i === e.gift;
       break;
     case 'drone':
       e.mesh.rotation.z = -Math.cos(e.phase) * 0.3;

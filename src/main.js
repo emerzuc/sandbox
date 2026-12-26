@@ -4,7 +4,7 @@ import { Autopilot } from './core/autopilot.js';
 import { Terrain } from './world/terrain.js';
 import { Water } from './world/water.js';
 import { Scenery } from './world/scenery.js';
-import { riverHalfWidth } from './world/river.js';
+import { riverHalfWidth, setWorldSeed, HOME_SEED, WORLD_SEED } from './world/river.js';
 import { Game, FUEL_MAX } from './game/game.js';
 import { CameraRig } from './view/rig.js';
 import { PostFX } from './view/post.js';
@@ -15,7 +15,9 @@ import { StormView } from './view/storm.js';
 import { MAX_ROLL } from './game/player.js';
 import { setupLighting } from './view/lighting.js';
 import { Audio } from './audio/audio.js';
-import { GRADE } from './art/direction.js';
+import { GRADE, placeAt } from './art/direction.js';
+import { Profile, today, dailySeed } from './core/profile.js';
+import { buzz } from './core/haptics.js';
 
 /**
  * Fixed 120 Hz simulation with render interpolation. The sim never sees a
@@ -91,7 +93,7 @@ const lighting = setupLighting(scene, renderer);
 // flag it at the top of the frame, and whichever render runs first does it.
 renderer.shadowMap.autoUpdate = false;
 const post = new PostFX(renderer, scene, camera);
-const hud = new Hud();
+const hud = new Hud(() => profile);
 const marker = new PositionMarker(scene);
 const sky = new Sky(scene);
 const storm = new StormView(scene);
@@ -116,6 +118,49 @@ let idleClock = 0;
 let muted = false;
 try { muted = localStorage.getItem('rr3d.muted') === '1'; } catch { /* no storage */ }
 audio.setMuted(muted);
+let musicOn = true;
+try { musicOn = localStorage.getItem('rio-acima.musica') !== '0'; } catch { /* no storage */ }
+audio.setMusic(musicOn);
+
+let store = null;
+try { store = window.localStorage; } catch { /* sandboxed */ }
+const profile = new Profile(store);
+
+/**
+ * The day's challenge: a different river every date, the same one for everyone
+ * who plays that date. null = the everyday river.
+ */
+let day = null;
+function chooseRiver(nextDay) {
+  day = nextDay;
+  const seed = day ? dailySeed(day) : HOME_SEED;
+  if (seed !== WORLD_SEED) {
+    setWorldSeed(seed);
+    terrain.dispose();
+    scenery.clear();
+    water.invalidate();
+  }
+  game.reset();
+  terrain.prime(0);
+  scenery.prime(0, idleClock);
+  hud.setRun({ day, best: day ? profile.bestOfDay(day) : null });
+}
+/** From the title or the game-over card: switch rivers and take off. */
+function flyDaily() {
+  if (autopilot || !(mode === 'ready' || game.state === 'gameover')) return;
+  audio.resume();
+  chooseRiver(day ? null : today());
+  mode = 'run';
+  controls.flush();
+  acc = 0;
+}
+const dailyBtn = document.getElementById('dailyBtn');
+dailyBtn.addEventListener('click', () => {
+  // Give the keyboard back, or Space would press the button again.
+  dailyBtn.blur();
+  renderer.domElement.focus();
+  flyDaily();
+});
 
 // Browsers refuse to start an AudioContext outside a user gesture, and
 // resume() is idempotent and cheap after the first success — so every gesture
@@ -176,6 +221,7 @@ renderer.render(scene, camera);
 const frameTimes = new Float32Array(120);
 const sorted = new Float32Array(120);
 let ftIndex = 0;
+let filed = false; // this run is already in the ranking
 let perfText = '';
 let perfClock = 0;
 
@@ -194,6 +240,13 @@ function frame(now) {
     audio.setMuted(muted);
     try { localStorage.setItem('rr3d.muted', muted ? '1' : '0'); } catch { /* no storage */ }
   }
+  if (controls.consumeMusic()) {
+    musicOn = !musicOn;
+    audio.setMusic(musicOn);
+    try { localStorage.setItem('rio-acima.musica', musicOn ? '1' : '0'); } catch { /* no storage */ }
+    game.note(musicOn ? 'Música ligada' : 'Música desligada', 0, 'hint');
+  }
+  if (controls.consumeDaily()) flyDaily();
   if (mode === 'ready') {
     idleClock += frameDt;
     controls.consumePause();
@@ -217,6 +270,15 @@ function frame(now) {
       acc -= DT;
       steps++;
     }
+  }
+  if (!autopilot) {
+    if (mode === 'run' && game.state !== 'gameover') { profile.check(game); filed = false; }
+    if (game.state === 'gameover' && !filed) {
+      filed = true;
+      hud.place = profile.finish(game, day);
+    }
+    for (const b of game.buzzes) buzz(b, controls.kind);
+    game.buzzes.length = 0;
   }
   const alpha = mode === 'run' ? acc / DT : 0;
   // The world's visual clock: sim time, plus whatever was spent on the title
@@ -253,6 +315,9 @@ function frame(now) {
     low01: game.lowMix,
     beat: game.beatEdge,
     roll01: game.player.roll / MAX_ROLL,
+    intensity: game.intensity,
+    danger: !!game.boss || game.stormMix > 0.5,
+    place: placeAt(game.player.pos.z).i,
   });
 
   // Replaces renderer.render: tone mapping now happens inside the grade pass,
@@ -335,4 +400,5 @@ window.__rr = {
   game, terrain, scenery, water, rig, post, audio, renderer, scene, camera, DT, SIM_HZ, THREE,
   get mode() { return mode; },
   get quality() { return quality; },
+  profile, get day() { return day; },
 };

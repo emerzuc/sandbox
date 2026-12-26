@@ -3,6 +3,16 @@ import { clamp01 } from '../core/math.js';
 import { GAME, BIOME_LABEL } from '../art/identity.js';
 import { BIOMES, BIOME_SPAN } from '../art/direction.js';
 import { BOSS_NAME } from '../game/climax.js';
+import { explain } from './causes.js';
+import { MISSIONS } from '../game/missions.js';
+
+const el = (tag, cls, text = '') => {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  n.textContent = text;
+  return n;
+};
+const dayLabel = (d) => d.split('-').reverse().slice(0, 2).join('/');
 
 const $ = (id) => document.getElementById(id);
 const BEST_KEY = 'rr3d.best';
@@ -14,7 +24,19 @@ function stretchName(n) {
 }
 
 export class Hud {
-  constructor() {
+  /** @param getProfile () => Profile — read lazily, it is made after the HUD */
+  constructor(getProfile) {
+    this.getProfile = getProfile;
+    this.extra = $('c-extra');
+    this.dailyBtn = $('dailyBtn');
+    this.power = $('power');
+    this.cause = $('cause');
+    this.day = null;
+    this.dayBest = null;
+    this.place = 0;
+    this.causeT = 0;
+    this._deaths = 0;
+    this._power = '';
     this.score = $('score');
     this.best = $('best');
     // Per-viewer, best effort: storage can be absent or throw (private window,
@@ -69,6 +91,7 @@ export class Hud {
     this._card = key;
     this.center.classList.toggle('hidden', !key);
     this.center.classList.toggle('cover', key.startsWith('ready'));
+    this.center.classList.toggle('over', key.startsWith('over'));
     this.crosshair.style.opacity = key ? '0' : '';
     if (!key) return;
     this.title.textContent = title;
@@ -76,13 +99,57 @@ export class Hud {
     this.keysLine.textContent = keys || '';
   }
 
+  /** Which river this run is on, and the mark to beat on it. */
+  setRun({ day, best }) {
+    this.day = day;
+    this.dayBest = best;
+    this.best.textContent = String(day ? best : this.bestScore).padStart(5, '0');
+    this.bestLabel ??= $('bestLabel');
+    this.bestLabel.textContent = day ? 'Melhor do dia' : 'Recorde';
+    this._card = null;
+  }
+
+  /** Missions, and after a run the ranking and what ended it. */
+  fillExtra(game, over) {
+    const p = this.getProfile();
+    this.extra.replaceChildren();
+    if (over) {
+      const [what, tip] = explain(game.deaths.at(-1));
+      const box = el('div', 'x-cause');
+      box.append(el('b', '', what), el('span', '', tip));
+      this.extra.append(box);
+    }
+    const cols = el('div', 'x-cols');
+    const m = el('div', 'x-col');
+    m.append(el('h2', '', `Missões · ${p.rank}`));
+    if (!p.active.length) m.append(el('div', 'x-row', `As ${MISSIONS.length} missões, cumpridas`));
+    for (const q of p.active) {
+      const row = el('div', 'x-row');
+      row.append(el('span', '', q.text));
+      if (over && q.goal > 1) row.append(el('i', '', `${Math.min(q.goal, q.of(game.stats))}/${q.goal}`));
+      m.append(row);
+    }
+    cols.append(m);
+    if (p.runs.length) {
+      const k = el('div', 'x-col');
+      k.append(el('h2', '', 'Melhores voos'));
+      p.runs.forEach((q, i) => {
+        const row = el('div', `x-row${over && this.place === i + 1 ? ' me' : ''}`);
+        row.append(el('span', '', `${i + 1}. ${q.score}`), el('i', '', `trecho ${q.sector}${q.daily ? ' · desafio' : ''}`));
+        k.append(row);
+      });
+      cols.append(k);
+    }
+    this.extra.append(cols);
+    this.dailyBtn.textContent = this.day ? 'Voltar ao rio de sempre' : 'Desafio do dia';
+    this.dailyBtn.title = 'Tecla H';
+  }
+
   /** One line in the feed; the newest at the bottom, four at most. */
   line({ text, pts, tone }) {
-    const el = document.createElement('div');
-    el.className = `note ${tone}`;
-    el.textContent = pts ? `${text} +${pts}` : text;
-    this.feed.append(el);
-    this.lines.push({ el, t: 1.7 });
+    const line = el('div', `note ${tone}`, pts ? `${text} +${pts}` : text);
+    this.feed.append(line);
+    this.lines.push({ el: line, t: 1.7 });
     if (this.lines.length > 4) this.lines.shift().el.remove();
   }
 
@@ -115,6 +182,22 @@ export class Hud {
       l.el.style.opacity = Math.min(1, l.t * 3).toFixed(2);
       if (l.t <= 0) { l.el.remove(); this.lines.splice(i, 1); }
     }
+
+    // What hit you, held on screen through the respawn: the explosion itself
+    // lasts barely a second.
+    if (game.deaths.length !== this._deaths) {
+      if (game.deaths.length > this._deaths) {
+        const [what, tip] = explain(game.deaths.at(-1));
+        this.cause.replaceChildren(el('b', '', what), el('span', '', tip));
+        this.causeT = 3.4;
+      }
+      this._deaths = game.deaths.length;
+    }
+    if (mode === 'run') this.causeT = Math.max(0, this.causeT - dt);
+    this.cause.style.opacity = game.state === 'gameover' ? '0' : Math.min(1, this.causeT * 2.5).toFixed(2);
+
+    const power = [game.twinT > 0 ? `Canhão duplo ${Math.ceil(game.twinT)}` : '', game.shield ? 'Blindagem' : ''].filter(Boolean).join(' · ');
+    if (power !== this._power) { this._power = power; this.power.textContent = power; }
 
     const mult = game.mult;
     this.combo.style.opacity = game.chain > 0 && game.state === 'playing' ? (mult > 1 ? '1' : '.55') : '0';
@@ -166,8 +249,12 @@ export class Hud {
     if (game.state !== this._lastState) {
       this._lastState = game.state;
       if (game.state === 'gameover') {
-        this._record = game.score > this.bestScore;
-        if (this._record) {
+        // The day's river keeps its own mark.
+        this._record = game.score > (this.day ? this.dayBest : this.bestScore);
+        if (this._record && this.day) {
+          this.dayBest = game.score;
+          this.best.textContent = String(game.score).padStart(5, '0');
+        } else if (this._record) {
           this.bestScore = game.score;
           this.best.textContent = String(this.bestScore).padStart(5, '0');
           try { localStorage.setItem(BEST_KEY, String(this.bestScore)); } catch { /* no storage */ }
@@ -176,13 +263,14 @@ export class Hud {
     }
 
     if (mode === 'ready') {
+      if (this._card === null || !this._card.startsWith('ready')) this.fillExtra(game, false);
       this.showCard(
         `ready-${touch}-${pad}`,
         GAME.title,
         touch ? 'Toque para decolar' : pad ? 'Aperte um botão para decolar' : 'Aperte uma tecla ou clique para decolar',
-        touch ? 'Arraste para pilotar · para cima acelera, para baixo freia · o tiro é automático e sai em diagonal nas curvas'
+        touch ? 'Arraste para pilotar · para cima acelera, para baixo freia · o tiro é automático e mira sozinho nas baterias'
           : pad ? 'Analógico pilota · gatilhos aceleram e freiam · A tiro reto · B tiro em diagonal · Start pausa'
-          : 'A/D pilotar · W/S acelerar e frear · Z tiro reto · X tiro em diagonal, na direção da curva · P pausa · M som'
+          : 'A/D pilotar · W/S acelerar e frear · Z tiro reto · X tiro em diagonal, que mira sozinho · P pausa · M som · N música · H desafio do dia'
       );
     } else if (mode === 'paused') {
       this.showCard(
@@ -192,10 +280,11 @@ export class Hud {
         ''
       );
     } else if (game.state === 'gameover') {
+      if (!this._card?.startsWith('over')) this.fillExtra(game, true);
       this.showCard(
         `over-${game.score}-${touch}-${pad}`,
-        this._record ? 'Novo recorde' : 'Fim de jogo',
-        `${game.score} pontos · trecho ${game.sector} · recorde ${this.bestScore}`,
+        this._record ? (this.day ? 'Melhor do dia' : 'Novo recorde') : 'Fim de jogo',
+        `${game.score} pontos · trecho ${game.sector} · ${this.day ? `desafio de ${dayLabel(this.day)}` : `recorde ${this.bestScore}`}`,
         touch ? 'Toque para jogar de novo' : pad ? 'A para jogar de novo' : 'Enter para jogar de novo'
       );
     } else {

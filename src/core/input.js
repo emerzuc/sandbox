@@ -31,6 +31,8 @@ export class Input {
     this.startEdge = false;
     this.pauseEdge = false;
     this.muteEdge = false;
+    this.musicEdge = false;
+    this.dailyEdge = false;
 
     /** Last device that produced input: decides which hints the HUD shows. */
     this.kind = 'keys';
@@ -44,8 +46,10 @@ export class Input {
       const c = e.code;
       this.keys.add(c);
       this.kind = 'keys';
-      // Mute is a setting, not an intent to play: it must not start or resume.
-      if (c !== 'KeyM') this.startEdge = true;
+      // Settings are not an intent to play: they must not start or resume.
+      if (c !== 'KeyM' && c !== 'KeyN' && c !== 'KeyH') this.startEdge = true;
+      if (c === 'KeyN') this.musicEdge = true;
+      if (c === 'KeyH') this.dailyEdge = true;
       if (c === 'Space' || c === 'KeyZ') this.firedEdge = true;
       if (c === 'KeyX') this.firedAltEdge = true;
       if (c === 'Enter' || c === 'KeyR') this.restartEdge = true;
@@ -202,8 +206,11 @@ export class Input {
   consumePause() { return this.#take('pauseEdge'); }
   consumeMute() { return this.#take('muteEdge'); }
 
+  consumeMusic() { return this.#take('musicEdge'); }
+  consumeDaily() { return this.#take('dailyEdge'); }
+
   /** Drop everything latched — used when leaving the title card or a pause. */
   flush() {
-    this.firedEdge = this.firedAltEdge = this.restartEdge = this.startEdge = this.pauseEdge = false;
+    this.firedEdge = this.firedAltEdge = this.restartEdge = this.startEdge = this.pauseEdge = this.dailyEdge = false;
   }
 }
